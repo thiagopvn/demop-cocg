@@ -141,7 +141,7 @@ export default function PesquisaViatura() {
 
     return (
         <Box>
-            <PageHeader icon={LocalShippingOutlined} cor={theme.palette.info.main} titulo="O que tem na viatura?" subtitulo="Materiais alocados e movimentações ligadas à viatura" voltarPara="/search" />
+            <PageHeader icon={LocalShippingOutlined} cor={theme.palette.info.main} titulo="Consultar os materiais de cada viatura" subtitulo="Materiais alocados e movimentações ligadas à viatura" voltarPara="/search" />
 
             <Box sx={{ mb: 2.5, maxWidth: 860 }}>
                 <SeletorBusca

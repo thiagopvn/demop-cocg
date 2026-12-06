@@ -126,13 +126,13 @@ export default function SearchHub() {
             <Typography variant="overline" sx={{ fontWeight: 800, color: 'text.secondary', letterSpacing: '0.1em' }}>Consultar</Typography>
             <Grid container spacing={2} sx={{ mb: 3, mt: 0 }}>
                 <Grid item xs={12} md={4}>
-                    <CartaoConsulta icon={Inventory2Outlined} cor={p.primary.main} titulo="Material" pergunta="Onde está um material?" descricao="Quem está com ele, em quais viaturas e todo o histórico." onClick={() => navigate('/search/material')} />
+                    <CartaoConsulta icon={Inventory2Outlined} cor={p.primary.main} titulo="Material" pergunta="Consultar localização de determinado material" descricao="Quem está com ele, em quais viaturas e todo o histórico." onClick={() => navigate('/search/material')} />
                 </Grid>
                 <Grid item xs={12} md={4}>
-                    <CartaoConsulta icon={PersonSearchOutlined} cor={p.success.dark} titulo="Militar" pergunta="O que um militar tem?" descricao="Cautelas em aberto, assinaturas pendentes, atrasos e histórico." onClick={() => navigate('/search/militar')} />
+                    <CartaoConsulta icon={PersonSearchOutlined} cor={p.success.dark} titulo="Militar" pergunta="Históricos e cautelas de um determinado militar" descricao="Cautelas em aberto, assinaturas pendentes, atrasos e histórico." onClick={() => navigate('/search/militar')} />
                 </Grid>
                 <Grid item xs={12} md={4}>
-                    <CartaoConsulta icon={LocalShippingOutlined} cor={p.info.main} titulo="Viatura" pergunta="O que tem numa viatura?" descricao="Materiais alocados e movimentações ligadas à viatura." onClick={() => navigate('/search/viatura')} />
+                    <CartaoConsulta icon={LocalShippingOutlined} cor={p.info.main} titulo="Viatura" pergunta="Consultar os materiais de cada viatura" descricao="Materiais alocados e movimentações ligadas à viatura." onClick={() => navigate('/search/viatura')} />
                 </Grid>
             </Grid>
 

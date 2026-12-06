@@ -150,7 +150,7 @@ export default function PesquisaMilitar() {
 
     return (
         <Box>
-            <PageHeader icon={PersonSearchOutlined} cor={theme.palette.success.dark} titulo="O que o militar tem?" subtitulo="Cautelas em aberto, assinaturas pendentes, atrasos e histórico" voltarPara="/search" />
+            <PageHeader icon={PersonSearchOutlined} cor={theme.palette.success.dark} titulo="Históricos e cautelas de um determinado militar" subtitulo="Cautelas em aberto, assinaturas pendentes, atrasos e histórico" voltarPara="/search" />
 
             <Box sx={{ mb: 2.5, maxWidth: 860 }}>
                 <SeletorBusca

@@ -198,7 +198,7 @@ export default function PesquisaMaterial() {
         <Box>
             <PageHeader
                 icon={Inventory2Outlined}
-                titulo="Onde está o material?"
+                titulo="Consultar localização de determinado material"
                 subtitulo="Quem está com ele, em quais viaturas e o histórico completo"
                 voltarPara="/search"
             />
