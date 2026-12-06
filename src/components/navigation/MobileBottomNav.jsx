@@ -85,7 +85,9 @@ export default function MobileBottomNav({ items, activePath, onNavigate, mainten
         return { naBarra: ordenados.slice(0, MAX_NA_BARRA), noMais: ordenados.slice(MAX_NA_BARRA) };
     }, [items]);
 
-    const maisAtivo = noMais.some(i => i.path === activePath);
+    // Subpáginas (/search/cautelas, /viatura/:id...) marcam o item de origem
+    const ehAtivo = (path) => activePath === path || (path !== '/' && String(activePath || '').startsWith(`${path}/`));
+    const maisAtivo = noMais.some(i => ehAtivo(i.path));
     const badgeDe = (item) => (item.path === '/manutencao' && maintenanceBadge?.total > 0 ? maintenanceBadge.total : item.path === '/mensagens' ? (mensagensBadge || 0) : 0);
     const badgeCor = maintenanceBadge?.overdue > 0 ? 'error' : 'warning';
     const badgeNoMais = noMais.reduce((acc, i) => acc + badgeDe(i), 0);
@@ -126,7 +128,7 @@ export default function MobileBottomNav({ items, activePath, onNavigate, mainten
                         key={item.path}
                         icon={item.icon}
                         label={rotulo(item.label)}
-                        active={activePath === item.path}
+                        active={ehAtivo(item.path)}
                         onClick={() => navegar(item.path)}
                         badge={badgeDe(item)}
                         badgeColor={item.path === '/mensagens' ? 'secondary' : badgeCor}
@@ -177,7 +179,7 @@ export default function MobileBottomNav({ items, activePath, onNavigate, mainten
                 <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1.25, px: 2, pt: 0.5, overflowY: 'auto' }}>
                     {[...naBarra, ...noMais].map((item) => {
                         const Icon = item.icon;
-                        const ativo = activePath === item.path;
+                        const ativo = ehAtivo(item.path);
                         const badge = badgeDe(item);
                         return (
                             <ButtonBase

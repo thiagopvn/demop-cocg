@@ -1,3 +1,5 @@
+import { situacaoPrazo, paraData, diasDesde, fmtDataHora } from '../utils/cautelaPrazo';
+
 // xlsx (~290 kB) é carregado sob demanda no momento da exportação,
 // para não pesar o carregamento inicial das telas que importam este módulo
 const loadXLSX = () => import('xlsx');
@@ -82,33 +84,45 @@ export const exportarMovimentacoes = async (movimentacoes, nomeArquivo) => {
 
         const XLSX = await loadXLSX();
 
-        const headers = {
-            material: 'ID Material',
-            material_description: 'Material',
-            user: 'ID Usuário',
-            user_name: 'Nome do Militar',
-            sender: 'ID Remetente',
-            sender_name: 'Nome do Remetente',
-            quantity: 'Quantidade',
-            type: 'Tipo',
-            status: 'Status',
-            signed: 'Assinado',
-            date: 'Data'
+        const TIPOS = { cautela: 'Cautela', entrada: 'Entrada', 'saída': 'Saída', reparo: 'Reparo', troca: 'Troca c/ viatura', alocado: 'Alocado em viatura' };
+        const STATUS = {
+            cautelado: 'Em aberto', devolvido: 'Devolvido', transferido: 'Transferido', emEstoque: 'No estoque',
+            descartado: 'Saída concluída', emReparo: 'Em reparo', devolvidaDeReparo: 'Voltou do reparo', alocado: 'Alocado', pendente: 'Pendente',
         };
+        const PRAZO = { no_prazo: 'No prazo', atrasada: 'Atrasada', justificada: 'Justificada' };
+        const dataHora = (v) => { const d = paraData(v); return d ? d.toLocaleString('pt-BR') : ''; };
 
-        const dadosFormatados = movimentacoes.map(mov => ({
-            [headers.material]: mov.material,
-            [headers.material_description]: mov.material_description,
-            [headers.user]: mov.user,
-            [headers.user_name]: mov.user_name,
-            [headers.sender]: mov.sender,
-            [headers.sender_name]: mov.sender_name,
-            [headers.quantity]: mov.quantity,
-            [headers.type]: mov.type === 'cautela' ? 'Cautela' : 'Descarte',
-            [headers.status]: mov.status === 'devolvido' ? 'Devolvido' : 'Em Aberto',
-            [headers.signed]: mov.signed ? 'Sim' : 'Não',
-            [headers.date]: mov.date ? new Date(mov.date.seconds * 1000).toLocaleString('pt-BR') : ''
-        }));
+        const dadosFormatados = movimentacoes.map(mov => {
+            const prazo = situacaoPrazo(mov);
+            const just = mov.justificativa_atraso;
+            const fim = paraData(mov.returned_date) || new Date();
+            return {
+                'ID Material': mov.material || mov.material_id || '',
+                'Material': mov.material_description || '',
+                'ID Usuário': mov.user || '',
+                'Nome do Militar': mov.user_name || '',
+                'ID Remetente': mov.sender || '',
+                'Nome do Remetente': mov.sender_name || '',
+                'Quantidade': mov.quantity ?? '',
+                'Tipo': TIPOS[mov.type] || mov.type || '',
+                'Status': STATUS[mov.status] || mov.status || '',
+                'Assinado': mov.signed === undefined ? '' : (mov.signed ? 'Sim' : 'Não'),
+                'Data': dataHora(mov.date),
+                'Viatura': mov.viatura_description || '',
+                'Categoria': mov.categoria || '',
+                'Devolvido em': dataHora(mov.returned_date),
+                'Recebido por': mov.devolvido_por_nome || '',
+                'Dias em aberto': (mov.type === 'cautela' || mov.type === 'reparo') && paraData(mov.date) ? diasDesde(mov.date, fim) : '',
+                'Prazo': PRAZO[prazo.codigo] || '',
+                'Justificativa do atraso': just?.texto || '',
+                'Justificado por': just?.autor_nome || '',
+                'Justificado em': just?.em ? fmtDataHora(just.em) : '',
+                'Local de reparo': mov.repairLocation || '',
+                'SEI': mov.seiNumber || '',
+                'Motivo': mov.motivoReparo || '',
+                'Observações': mov.observacoes || '',
+            };
+        });
 
         // Criar planilha
         const ws = XLSX.utils.json_to_sheet(dadosFormatados);

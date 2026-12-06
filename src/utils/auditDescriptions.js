@@ -61,6 +61,7 @@ const IGNORAR_EXTRAS = new Set([
     'material', 'materialId', 'militar', 'militarId', 'quantidade', 'viatura', 'tipo', 'subtipo',
     'recebido_por', 'movimentacaoId', 'alteracoes', 'enviado', 'recebido', 'de', 'para', 'local',
     'local_reparo', 'sei', 'motivo', 'movimentos', 'ajustes', 'locais', 'ignorados', 'materialIds',
+    'justificativa', 'dias_em_aberto',
 ]);
 
 const un = (q) => `${q} un.`;
@@ -249,6 +250,10 @@ export function descreverLog(log) {
             break;
         case 'mensagem_aviso':
             out.frase = `Enviou aviso para ${alvo}${d.texto ? `: "${String(d.texto).slice(0, 120)}"` : ''}`;
+            break;
+        case 'cautela_justificativa':
+            out.frase = `Justificou o atraso da cautela de ${material}${d.militar ? ` (${d.militar})` : ''}${d.dias_em_aberto != null ? `, em aberto há ${d.dias_em_aberto} dias` : ''}${d.justificativa ? `: "${String(d.justificativa).slice(0, 160)}"` : ''}`;
+            out.envolvido = d.militar || null;
             break;
         case 'movimentacao_cobranca':
             out.frase = `Cobrou ${d.tipo === 'devolucao' ? 'a devolução' : 'a assinatura'} de ${alvo} de ${d.militar || '—'} pelo chat`;

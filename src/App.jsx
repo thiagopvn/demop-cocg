@@ -156,7 +156,7 @@ function App() {
               <Rings />
             </PrivateRoute>
           } />
-          <Route path='/search' element={
+          <Route path='/search/*' element={
             <PrivateRoute allowedRoles={['admin', 'admingeral', 'BensPatrimoniais']}>
               <MainSearch />
             </PrivateRoute>

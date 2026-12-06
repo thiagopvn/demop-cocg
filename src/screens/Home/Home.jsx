@@ -98,6 +98,7 @@ import db from "../../firebase/db";
 import { verifyToken } from "../../firebase/token";
 import { logAudit } from "../../firebase/auditLog";
 import CautelaStrip from "../../components/CautelaStrip";
+import CautelasPendentesPanel from "../../components/cautelas/CautelasPendentesPanel";
 import DevolucaoReceiptStrip from "../../components/DevolucaoReceiptStrip";
 import UpcomingMaintenances from "../../components/maintenance/UpcomingMaintenances";
 import CompressorQuickCard from "../../components/compressor/CompressorQuickCard";
@@ -1911,6 +1912,9 @@ export default function Home() {
                   </Alert>
                 </Box>
               )}
+
+              {/* ====== CAUTELAS SEM ASSINATURA / ATRASADAS (+7 dias) ====== */}
+              <CautelasPendentesPanel />
 
               {/* ====== COMPRESSOR FIXO + MATERIAIS DAS OPERAÇÕES DO CBMERJ (admins) ====== */}
               {(userRole === 'admin' || userRole === 'admingeral') && (

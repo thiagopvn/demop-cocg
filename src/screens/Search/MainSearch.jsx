@@ -1,302 +1,112 @@
-import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { lazy, Suspense } from 'react';
+import { Routes, Route, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Box, CircularProgress, ButtonBase, alpha, useTheme } from '@mui/material';
+import {
+    Inventory2Outlined, PersonSearchOutlined, LocalShippingOutlined, AssignmentOutlined, BuildOutlined,
+    ImportExportOutlined, ManageHistoryOutlined,
+} from '@mui/icons-material';
 import MenuContext from '../../contexts/MenuContext';
 import PrivateRoute from '../../contexts/PrivateRoute';
-import {
-  Box,
-  Tabs,
-  Tab,
-  Card,
-  CardContent,
-  Typography,
-  Fade,
-  Chip,
-  useMediaQuery,
-  alpha,
-  styled,
-  CircularProgress
-} from '@mui/material';
-import {
-  Search as SearchIcon,
-  Person as PersonIcon,
-  DirectionsCar as CarIcon,
-  Inventory as InventoryIcon,
-  Build as BuildIcon,
-  Assignment as AssignmentIcon,
-  SwapHoriz as SwapIcon
-} from '@mui/icons-material';
-import { useTheme } from '@mui/material/styles';
-import { collection, getDocs } from 'firebase/firestore';
-import db from '../../firebase/db';
+import useCurrentUser from '../../hooks/useCurrentUser';
 
-// Lazy load dos componentes de tab para melhor performance
-const MaterialUsuario = lazy(() => import('./MaterialUsuario'));
-const MaterialViatura = lazy(() => import('./MaterialViatura'));
-const UsuarioMaterial = lazy(() => import('./UsuarioMaterial'));
-const ViaturaMaterial = lazy(() => import('./ViaturaMaterial'));
-const Inativos = lazy(() => import('./Inativos'));
-const Cautelados = lazy(() => import('./Cautelados'));
+const SearchHub = lazy(() => import('./SearchHub'));
+const PesquisaMaterial = lazy(() => import('./PesquisaMaterial'));
+const PesquisaMilitar = lazy(() => import('./PesquisaMilitar'));
+const PesquisaViatura = lazy(() => import('./PesquisaViatura'));
+const Cautelas = lazy(() => import('./Cautelas'));
+const Reparos = lazy(() => import('./Reparos'));
+const EntradasSaidas = lazy(() => import('./EntradasSaidas'));
+const HistoricoMovimentacoes = lazy(() => import('./HistoricoMovimentacoes'));
 
-// Loading fallback component
-const TabLoading = () => (
-  <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', py: 8 }}>
-    <CircularProgress />
-  </Box>
+/** Seções da Central de Pesquisa (ordem do atalho no topo das telas). */
+export const SECOES = [
+    { path: 'material', label: 'Material', icon: Inventory2Outlined },
+    { path: 'militar', label: 'Militar', icon: PersonSearchOutlined },
+    { path: 'viatura', label: 'Viatura', icon: LocalShippingOutlined },
+    { path: 'cautelas', label: 'Cautelas', icon: AssignmentOutlined, divisor: true },
+    { path: 'reparo', label: 'Reparo', icon: BuildOutlined },
+    { path: 'entradas-saidas', label: 'Entradas e saídas', icon: ImportExportOutlined },
+    { path: 'historico', label: 'Histórico', icon: ManageHistoryOutlined, roles: ['admingeral'] },
+];
+
+// Links antigos (/search?tab=N) continuam funcionando
+const ABA_ANTIGA = { 0: 'material', 1: 'material', 2: 'militar', 3: 'viatura', 4: 'reparo', 5: 'cautelas' };
+
+const Carregando = (
+    <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}><CircularProgress /></Box>
 );
 
-const StyledTabs = styled(Tabs)(({ theme }) => ({
-  minHeight: 56,
-  '& .MuiTabs-indicator': {
-    height: 3,
-    borderRadius: '3px 3px 0 0',
-  },
-  '& .MuiTabs-flexContainer': {
-    gap: theme.spacing(0.5),
-  },
-}));
-
-const StyledTab = styled(Tab)(({ theme }) => ({
-  minHeight: 56,
-  textTransform: 'none',
-  fontWeight: 500,
-  fontSize: '0.9rem',
-  borderRadius: '12px 12px 0 0',
-  transition: 'all 0.2s ease-in-out',
-  color: theme.palette.text.secondary,
-  '&:hover': {
-    backgroundColor: alpha(theme.palette.primary.main, 0.04),
-    color: theme.palette.primary.main,
-  },
-  '&.Mui-selected': {
-    color: theme.palette.primary.main,
-    fontWeight: 600,
-    backgroundColor: alpha(theme.palette.primary.main, 0.08),
-  },
-}));
-
-const HeaderCard = styled(Card)(({ theme }) => ({
-  background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.primary.dark} 100%)`,
-  borderRadius: 16,
-  marginBottom: theme.spacing(3),
-  overflow: 'visible',
-}));
-
-const TabPanel = ({ children, value, index }) => {
-  // Só renderiza o conteúdo quando a tab está ativa
-  if (value !== index) return null;
-
-  return (
-    <Box role="tabpanel">
-      <Suspense fallback={<TabLoading />}>
-        {children}
-      </Suspense>
-    </Box>
-  );
-};
+/** Atalho entre as seções (aparece dentro das telas, não na Central). */
+function AtalhoSecoes({ role }) {
+    const theme = useTheme();
+    const navigate = useNavigate();
+    const { pathname } = useLocation();
+    const atual = pathname.replace(/^\/search\/?/, '').split('/')[0];
+    if (!atual) return null;
+    const secoes = SECOES.filter((s) => !s.roles || s.roles.includes(role));
+    return (
+        <Box sx={{ display: 'flex', gap: 0.5, mb: 2, overflowX: 'auto', pb: 0.5, scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}>
+            {secoes.map((s) => {
+                const ativo = s.path === atual;
+                const Icon = s.icon;
+                return (
+                    <Box key={s.path} sx={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+                        {s.divisor && <Box sx={{ width: '1px', height: 20, bgcolor: 'divider', mx: 0.75 }} />}
+                        <ButtonBase
+                            onClick={() => navigate(`/search/${s.path}`)}
+                            aria-current={ativo ? 'page' : undefined}
+                            sx={{
+                                px: 1.25, py: 0.6, gap: 0.6, borderRadius: 999, fontSize: '0.8rem', fontWeight: ativo ? 800 : 600,
+                                color: ativo ? 'primary.main' : 'text.secondary',
+                                bgcolor: ativo ? alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.2 : 0.09) : 'transparent',
+                                '&:hover': { color: 'primary.main', bgcolor: alpha(theme.palette.primary.main, 0.06) },
+                            }}
+                        >
+                            <Icon sx={{ fontSize: 17 }} />
+                            {s.label}
+                        </ButtonBase>
+                    </Box>
+                );
+            })}
+        </Box>
+    );
+}
 
 export default function MainSearch() {
-  const [searchParams] = useSearchParams();
-  const initialTab = parseInt(searchParams.get('tab') || '0', 10);
-  const [activeTab, setActiveTab] = useState(isNaN(initialTab) ? 0 : initialTab);
-  const [categorias, setCategorias] = useState([]);
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
-  const isSmall = useMediaQuery(theme.breakpoints.down('sm'));
+    const [searchParams] = useSearchParams();
+    const { pathname } = useLocation();
+    const { role, loading } = useCurrentUser();
 
-  useEffect(() => {
-    const fetchCategorias = async () => {
-      const categoriasCollection = collection(db, "categorias");
-      const querySnapshot = await getDocs(categoriasCollection);
-      const listaCategorias = [];
-      querySnapshot.forEach((doc) => {
-        listaCategorias.push(doc.data());
-      });
-      setCategorias(listaCategorias);
-    };
-
-    fetchCategorias();
-  }, []);
-
-  // Memoizar tabs para evitar recriação a cada render
-  const tabs = useMemo(() => [
-    {
-      label: "Quem esta com o Material?",
-      shortLabel: "Material",
-      icon: <InventoryIcon />,
-      description: "Selecione um material para ver quem esta com ele acautelado",
-      color: "primary",
-    },
-    {
-      label: "Materiais na Viatura",
-      shortLabel: "Viatura",
-      icon: <CarIcon />,
-      description: "Busque um material e veja em quais viaturas",
-      color: "secondary",
-    },
-    {
-      label: "Materiais por Militar",
-      shortLabel: "Militar",
-      icon: <PersonIcon />,
-      description: "Selecione um militar para ver os materiais que ele acautelou",
-      color: "success",
-    },
-    {
-      label: "Materiais por Viatura",
-      shortLabel: "VTR",
-      icon: <SwapIcon />,
-      description: "Selecione uma viatura e veja seus materiais",
-      color: "info",
-    },
-    {
-      label: "Em Reparo",
-      shortLabel: "Reparo",
-      icon: <BuildIcon />,
-      description: "Materiais atualmente em reparo",
-      color: "warning",
-    },
-    {
-      label: "Todas Cautelas",
-      shortLabel: "Cautelas",
-      icon: <AssignmentIcon />,
-      description: "Todas as movimentacoes de cautela",
-      color: "error",
+    const abaAntiga = searchParams.get('tab');
+    if ((pathname === '/search' || pathname === '/search/') && abaAntiga !== null && ABA_ANTIGA[abaAntiga]) {
+        return <Navigate to={`/search/${ABA_ANTIGA[abaAntiga]}`} replace />;
     }
-  ], []);
 
-  // Renderiza apenas o componente da tab ativa
-  const renderTabContent = useMemo(() => {
-    switch (activeTab) {
-      case 0: return <MaterialUsuario />;
-      case 1: return <MaterialViatura />;
-      case 2: return <UsuarioMaterial categorias={categorias} />;
-      case 3: return <ViaturaMaterial categorias={categorias} />;
-      case 4: return <Inativos categorias={categorias} />;
-      case 5: return <Cautelados />;
-      default: return null;
-    }
-  }, [activeTab, categorias]);
-
-  const handleTabChange = (event, newValue) => {
-    setActiveTab(newValue);
-  };
-
-  return (
-    <PrivateRoute>
-    <MenuContext>
-      <Box className='root-protected' sx={{ minHeight: '100dvh', backgroundColor: 'background.default' }}>
-        <Box sx={{ width: '100%', px: { xs: 1, sm: 2, md: 3 }, py: 3 }}>
-          {/* Header */}
-          <Fade in timeout={600}>
-            <HeaderCard elevation={0}>
-              <CardContent sx={{ p: { xs: 2, sm: 3, md: 4 } }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 1 }}>
-                  <Box
-                    sx={{
-                      width: 48,
-                      height: 48,
-                      borderRadius: 2,
-                      backgroundColor: 'rgba(255,255,255,0.2)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <SearchIcon sx={{ fontSize: 28, color: 'white' }} />
-                  </Box>
-                  <Box>
-                    <Typography
-                      variant="h5"
-                      sx={{
-                        color: 'white',
-                        fontWeight: 700,
-                        fontSize: { xs: '1.25rem', sm: '1.5rem' }
-                      }}
-                    >
-                      Central de Pesquisa
-                    </Typography>
-                    <Typography
-                      variant="body2"
-                      sx={{
-                        color: 'rgba(255,255,255,0.8)',
-                        display: { xs: 'none', sm: 'block' }
-                      }}
-                    >
-                      Localize materiais, militares, viaturas e movimentacoes
-                    </Typography>
-                  </Box>
+    return (
+        <PrivateRoute>
+            <MenuContext>
+                <Box className="root-protected" sx={{ minHeight: '100dvh', bgcolor: 'background.default' }}>
+                    <Box sx={{ width: '100%', maxWidth: 1600, mx: 'auto', px: { xs: 1.5, sm: 2, md: 3 }, py: { xs: 2, sm: 3 } }}>
+                        <AtalhoSecoes role={role} />
+                        <Suspense fallback={Carregando}>
+                            <Routes>
+                                <Route index element={<SearchHub />} />
+                                <Route path="material" element={<PesquisaMaterial />} />
+                                <Route path="militar" element={<PesquisaMilitar />} />
+                                <Route path="viatura" element={<PesquisaViatura />} />
+                                <Route path="cautelas" element={<Cautelas />} />
+                                <Route path="reparo" element={<Reparos />} />
+                                <Route path="entradas-saidas" element={<EntradasSaidas />} />
+                                <Route
+                                    path="historico"
+                                    element={loading ? Carregando : role === 'admingeral' ? <HistoricoMovimentacoes /> : <Navigate to="/search" replace />}
+                                />
+                                <Route path="*" element={<Navigate to="/search" replace />} />
+                            </Routes>
+                        </Suspense>
+                    </Box>
                 </Box>
-
-                {/* Current tab info chip */}
-                <Box sx={{ mt: 2, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                  <Chip
-                    icon={tabs[activeTab].icon}
-                    label={tabs[activeTab].description}
-                    sx={{
-                      backgroundColor: 'rgba(255,255,255,0.2)',
-                      color: 'white',
-                      fontWeight: 500,
-                      '& .MuiChip-icon': { color: 'white' },
-                      backdropFilter: 'blur(10px)',
-                    }}
-                  />
-                </Box>
-              </CardContent>
-            </HeaderCard>
-          </Fade>
-
-          {/* Navigation Tabs */}
-          <Fade in timeout={800}>
-            <Card
-              elevation={2}
-              sx={{
-                borderRadius: 3,
-                mb: 3,
-                overflow: 'visible',
-              }}
-            >
-              <Box
-                sx={{
-                  borderBottom: 1,
-                  borderColor: 'divider',
-                  backgroundColor: alpha(theme.palette.background.paper, 0.8),
-                  backdropFilter: 'blur(10px)',
-                }}
-              >
-                <StyledTabs
-                  value={activeTab}
-                  onChange={handleTabChange}
-                  variant={isMobile ? "scrollable" : "fullWidth"}
-                  scrollButtons={isMobile ? "auto" : false}
-                  allowScrollButtonsMobile
-                  sx={{ px: { xs: 1, sm: 2 } }}
-                >
-                  {tabs.map((tab, index) => (
-                    <StyledTab
-                      key={index}
-                      icon={tab.icon}
-                      iconPosition="start"
-                      label={isSmall ? tab.shortLabel : tab.label}
-                      sx={{
-                        '&.Mui-selected': {
-                          color: `${tab.color}.main`,
-                        },
-                      }}
-                    />
-                  ))}
-                </StyledTabs>
-              </Box>
-            </Card>
-          </Fade>
-
-          {/* Tab Content - Renderiza apenas a tab ativa */}
-          <Box>
-            <TabPanel value={activeTab} index={activeTab}>
-              {renderTabContent}
-            </TabPanel>
-          </Box>
-        </Box>
-      </Box>
-    </MenuContext>
-    </PrivateRoute>
-  );
+            </MenuContext>
+        </PrivateRoute>
+    );
 }

@@ -454,6 +454,9 @@ export default function Devolucoes() {
         status: newStatus,
         returned_date: serverTimestamp(),
         user_acknowledged_return: false,
+        // Quem recebeu a devolução (aparece no histórico de movimentações do admingeral)
+        devolvido_por: loggedUserId || null,
+        devolvido_por_nome: loggedUserName || null,
       });
 
       const materialId = movimentacao.material;

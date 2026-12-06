@@ -147,6 +147,7 @@ const ACTION_ICONS = {
     perfil_senha_change: LockReset,
     mensagem_aviso: Timeline,
     movimentacao_cobranca: Timeline,
+    cautela_justificativa: StickyNote2,
     amizade_solicitada: PersonAdd,
     amizade_aceita: PersonAdd,
     cautela_transferencia_solicitada: SwapHoriz,

@@ -121,6 +121,7 @@ export const ACTION_LABELS = {
     operacao_seed: 'Carregou operações padrão do CBMERJ',
     busca_por_foto: 'Buscou material por foto',
     material_carga: 'Registrou cheios/vazios (carga)',
+    cautela_justificativa: 'Justificou atraso de cautela',
 };
 
 // Cores para cada tipo de ação
@@ -186,4 +187,5 @@ export const ACTION_COLORS = {
     operacao_seed: '#1e3a5f',
     busca_por_foto: '#7c3aed',
     material_carga: '#d97706',
+    cautela_justificativa: '#b45309',
 };
