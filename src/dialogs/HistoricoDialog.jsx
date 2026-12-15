@@ -14,6 +14,7 @@ import {
     InputAdornment,
     Tooltip,
     alpha,
+    lighten,
 } from '@mui/material';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { useTheme } from '@mui/material/styles';
@@ -31,16 +32,21 @@ import {
     Warehouse,
     Person,
     Timeline as TimelineIcon,
-    Warning,
+    Handyman,
+    ChevronRight,
+    PictureAsPdfOutlined,
 } from '@mui/icons-material';
 import { collection, query, where, orderBy, getDocs, doc, getDoc } from 'firebase/firestore';
 import db from '../firebase/db';
 import { ACTION_LABELS } from '../firebase/auditLog';
 import { descreverLog } from '../utils/auditDescriptions';
+import { REPARO_ANTIGO, localDoReparo, periodoReparo, rotuloSei, seiDoReparo } from '../utils/reparos';
+import ReparoDetalheDialog from './ReparoDetalheDialog';
 
 const CATEGORIAS = {
     cadastro: { label: 'Cadastro e edições', cor: '#2196f3', icon: Edit },
     movimentacao: { label: 'Cautelas e movimentações', cor: '#ff9800', icon: SwapHoriz },
+    reparo: { label: 'Reparos', cor: '#795548', icon: Handyman },
     viatura: { label: 'Viaturas', cor: '#00bcd4', icon: DirectionsCar },
     manutencao: { label: 'Manutenções', cor: '#9c27b0', icon: Build },
     local: { label: 'Locais no DEMOP', cor: '#0d9488', icon: Warehouse },
@@ -103,7 +109,7 @@ async function carregarEventosDoMaterial(materialId, logs) {
     const eventos = [];
     const recebimentos = new Map(); // movimentacaoId -> quem recebeu a devolucao (auditoria nova)
     for (const l of logs) {
-        if (l.action === 'devolucao_create' && l.details?.movimentacaoId) {
+        if ((l.action === 'devolucao_create' || l.action === 'reparo_devolucao') && l.details?.movimentacaoId) {
             recebimentos.set(l.details.movimentacaoId, l.userName);
         }
     }
@@ -141,8 +147,40 @@ async function carregarEventosDoMaterial(materialId, logs) {
         const qtd = mv.quantity != null ? `${mv.quantity} un.` : '';
         const tipo = mv.type;
         const data = toDate(mv.date);
+
+        // Reparo: a ida e a volta viram dois eventos clicáveis (abrem o nº SEI e os PDFs daquele reparo)
+        if (tipo === 'reparo') {
+            const mov = { id: d.id, ...mv };
+            const periodo = periodoReparo(mov);
+            const local = localDoReparo(mov);
+            const base = { categoria: 'reparo', mov, sei: seiDoReparo(mov), anexos: Array.isArray(mv.anexos) ? mv.anexos.length : 0, extras: [], origem: 'movimentacoes' };
+            if (data) {
+                eventos.push({
+                    ...base,
+                    id: `rep-${d.id}`,
+                    data,
+                    icon: Handyman,
+                    titulo: periodo.situacao === REPARO_ANTIGO ? 'Foi para o reparo (registro antigo)' : 'Foi para o reparo',
+                    descricao: `${qtd} para ${local || 'local não informado'}${mv.motivoReparo && mv.motivoReparo !== local ? ` — ${mv.motivoReparo}` : ''} · ${periodo.frase}`,
+                    autor: mv.sender_name || null,
+                });
+            }
+            if (periodo.volta) {
+                eventos.push({
+                    ...base,
+                    id: `repv-${d.id}`,
+                    data: periodo.volta,
+                    icon: AssignmentReturn,
+                    titulo: 'Voltou do reparo',
+                    descricao: `${qtd} de volta${local ? ` de ${local}` : ''}${periodo.dias === null ? '' : periodo.dias === 0 ? ' · no mesmo dia' : ` · ${periodo.dias} ${periodo.dias === 1 ? 'dia' : 'dias'} fora`}`,
+                    autor: mv.devolvido_por_nome || recebimentos.get(d.id) || null,
+                });
+            }
+            return;
+        }
+
         let descricao;
-        let icon = SwapHoriz;
+        const icon = SwapHoriz;
         if (tipo === 'cautela') {
             descricao = `${qtd} cautelada(s) para ${mv.user_name || 'militar não informado'}${mv.user_rg ? ` (RG ${mv.user_rg})` : ''} — situação: ${STATUS_MOV_LABEL[mv.status] || mv.status || '—'}`;
         } else if (tipo === 'entrada') {
@@ -151,9 +189,6 @@ async function carregarEventosDoMaterial(materialId, logs) {
             descricao = mv.subtype === 'viatura'
                 ? `${qtd} enviada(s) para a viatura ${mv.viatura_description || '—'}${mv.user_name ? ` (responsável: ${mv.user_name})` : ''}`
                 : `Saída por consumo de ${qtd}${mv.user_name ? ` (responsável: ${mv.user_name})` : ''}`;
-        } else if (tipo === 'reparo') {
-            icon = Warning;
-            descricao = `${qtd} enviada(s) para reparo${mv.repairLocation ? ` em ${mv.repairLocation}` : ''}${mv.seiNumber ? ` (SEI ${mv.seiNumber})` : ''}${mv.motivoReparo ? ` — motivo: ${mv.motivoReparo}` : ''} — situação: ${STATUS_MOV_LABEL[mv.status] || mv.status || '—'}`;
         } else if (tipo === 'troca') {
             descricao = `Troca com a viatura ${mv.viatura_description || '—'}${mv.user_name ? ` — militar: ${mv.user_name}` : ''}`;
         } else {
@@ -182,8 +217,8 @@ async function carregarEventosDoMaterial(materialId, logs) {
                 data: devolvida,
                 categoria: 'movimentacao',
                 icon: AssignmentReturn,
-                titulo: mv.status === 'devolvidaDeReparo' ? 'Retorno de reparo' : 'Devolução',
-                descricao: `${mv.user_name || 'Militar'} devolveu ${qtd}${mv.status === 'devolvidaDeReparo' ? ' (retorno de reparo)' : ''}${recebidoPor ? `; recebido por ${recebidoPor}` : ''}${mv.signed ? ' · assinatura confirmada' : ''}`,
+                titulo: 'Devolução',
+                descricao: `${mv.user_name || 'Militar'} devolveu ${qtd}${recebidoPor ? `; recebido por ${recebidoPor}` : ''}${mv.signed ? ' · assinatura confirmada' : ''}`,
                 autor: recebidoPor || null,
                 extras: [],
                 origem: 'movimentacoes',
@@ -336,7 +371,7 @@ async function carregarEventosDoUsuario(userId) {
 }
 
 /** Logs de auditoria cujo conteudo ja vem, com mais dados, das colecoes operacionais. */
-const LOGS_COBERTOS_POR_DOCUMENTOS = new Set(['movimentacao_create', 'devolucao_create', 'material_allocate', 'viatura_material_remove']);
+const LOGS_COBERTOS_POR_DOCUMENTOS = new Set(['movimentacao_create', 'devolucao_create', 'reparo_devolucao', 'material_allocate', 'viatura_material_remove']);
 
 const fmtHora = (d) => d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const fmtDia = (d) => d.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
@@ -354,6 +389,11 @@ export default function HistoricoDialog({ open, onClose, targetId, targetName, t
     const [erro, setErro] = useState(null);
     const [filtro, setFiltro] = useState('todos');
     const [busca, setBusca] = useState('');
+    const [reparoAberto, setReparoAberto] = useState(null);
+    // No modo escuro a cor da categoria, usada em texto, fica clara o bastante para ler
+    const corTexto = (cor) => (theme.palette.mode === 'dark' ? lighten(cor, 0.55) : cor);
+
+    useEffect(() => { if (!open) setReparoAberto(null); }, [open]);
 
     useEffect(() => {
         if (!open || !targetId) return undefined;
@@ -412,7 +452,7 @@ export default function HistoricoDialog({ open, onClose, targetId, targetName, t
         return eventos.filter(e => {
             if (filtro !== 'todos' && e.categoria !== filtro) return false;
             if (!termo) return true;
-            return [e.titulo, e.descricao, e.autor, ...e.extras.map(x => `${x.label} ${x.value}`)].filter(Boolean).join(' ').toLowerCase().includes(termo);
+            return [e.titulo, e.descricao, e.autor, e.sei, ...e.extras.map(x => `${x.label} ${x.value}`)].filter(Boolean).join(' ').toLowerCase().includes(termo);
         });
     }, [eventos, filtro, busca]);
 
@@ -452,7 +492,7 @@ export default function HistoricoDialog({ open, onClose, targetId, targetName, t
                 <TextField
                     size="small"
                     fullWidth
-                    placeholder="Buscar por militar, viatura, quantidade, observação..."
+                    placeholder="Buscar por militar, viatura, nº SEI, observação..."
                     value={busca}
                     onChange={(e) => setBusca(e.target.value)}
                     slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
@@ -466,11 +506,11 @@ export default function HistoricoDialog({ open, onClose, targetId, targetName, t
                         return (
                             <Chip
                                 key={k}
-                                icon={<Icon sx={{ fontSize: '1rem !important', color: `${ativo ? '#fff' : c.cor} !important` }} />}
+                                icon={<Icon sx={{ fontSize: '1rem !important', color: `${ativo ? '#fff' : corTexto(c.cor)} !important` }} />}
                                 label={`${c.label} (${contagens[k]})`}
                                 size="small"
                                 onClick={() => setFiltro(ativo ? 'todos' : k)}
-                                sx={{ fontWeight: 600, bgcolor: ativo ? c.cor : alpha(c.cor, 0.1), color: ativo ? '#fff' : c.cor, border: `1px solid ${alpha(c.cor, 0.35)}`, '&:hover': { bgcolor: ativo ? c.cor : alpha(c.cor, 0.2) } }}
+                                sx={{ fontWeight: 600, bgcolor: ativo ? c.cor : alpha(c.cor, 0.1), color: ativo ? '#fff' : corTexto(c.cor), border: `1px solid ${alpha(c.cor, 0.35)}`, '&:hover': { bgcolor: ativo ? c.cor : alpha(c.cor, 0.2) } }}
                             />
                         );
                     })}
@@ -509,15 +549,28 @@ export default function HistoricoDialog({ open, onClose, targetId, targetName, t
                             {grupo.itens.map((e) => {
                                 const cat = CATEGORIAS[e.categoria] || CATEGORIAS.outro;
                                 const Icon = e.icon || cat.icon;
+                                const abrir = e.mov ? () => setReparoAberto(e.mov) : null;
                                 return (
                                     <Box key={e.id} sx={{ position: 'relative', mb: 1.25 }}>
                                         <Box sx={{ position: 'absolute', left: { xs: -36, sm: -44 }, top: 10, width: { xs: 32, sm: 40 }, height: { xs: 32, sm: 40 }, borderRadius: '50%', bgcolor: cat.cor, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: `0 4px 10px ${alpha(cat.cor, 0.35)}`, border: `3px solid ${theme.palette.background.paper}` }}>
                                             <Icon sx={{ fontSize: { xs: 16, sm: 20 } }} />
                                         </Box>
-                                        <Box sx={{ p: { xs: 1.5, sm: 2 }, borderRadius: 2.5, bgcolor: 'background.paper', border: `1px solid ${alpha(cat.cor, 0.25)}`, borderLeft: `4px solid ${cat.cor}`, transition: 'box-shadow 0.2s', '&:hover': { boxShadow: `0 6px 18px ${alpha(cat.cor, 0.15)}` } }}>
+                                        <Box
+                                            {...(abrir ? {
+                                                role: 'button',
+                                                tabIndex: 0,
+                                                'aria-label': `${e.titulo}: abrir o nº SEI e os documentos deste reparo`,
+                                                onClick: abrir,
+                                                onKeyDown: (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); abrir(); } },
+                                            } : {})}
+                                            sx={{
+                                                p: { xs: 1.5, sm: 2 }, borderRadius: 2.5, bgcolor: 'background.paper', border: `1px solid ${alpha(cat.cor, 0.25)}`, borderLeft: `4px solid ${cat.cor}`, transition: 'box-shadow 0.2s', '&:hover': { boxShadow: `0 6px 18px ${alpha(cat.cor, 0.15)}` },
+                                                ...(abrir ? { cursor: 'pointer', '&:focus-visible': { outline: `2px solid ${cat.cor}`, outlineOffset: 2 } } : {}),
+                                            }}
+                                        >
                                             <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, flexWrap: 'wrap' }}>
-                                                <Typography variant="subtitle2" sx={{ fontWeight: 800, color: cat.cor, flex: 1, minWidth: 140, lineHeight: 1.3 }}>{e.titulo}</Typography>
-                                                <Chip label={fmtHora(e.data)} size="small" sx={{ height: 22, fontWeight: 700, fontSize: '0.72rem', bgcolor: alpha(cat.cor, 0.1), color: cat.cor }} />
+                                                <Typography variant="subtitle2" sx={{ fontWeight: 800, color: corTexto(cat.cor), flex: 1, minWidth: 140, lineHeight: 1.3 }}>{e.titulo}</Typography>
+                                                <Chip label={fmtHora(e.data)} size="small" sx={{ height: 22, fontWeight: 700, fontSize: '0.72rem', bgcolor: alpha(cat.cor, 0.1), color: corTexto(cat.cor) }} />
                                             </Box>
                                             <Typography variant="body2" sx={{ mt: 0.5, lineHeight: 1.5, wordBreak: 'break-word' }}>{e.descricao}</Typography>
                                             <Box sx={{ display: 'flex', gap: 0.75, alignItems: 'center', flexWrap: 'wrap', mt: 1 }}>
@@ -527,7 +580,22 @@ export default function HistoricoDialog({ open, onClose, targetId, targetName, t
                                                 {e.extras.map((x) => (
                                                     <Chip key={x.label} label={`${x.label}: ${x.value}`} size="small" sx={{ height: 22, fontSize: '0.7rem', maxWidth: 320 }} />
                                                 ))}
-                                                <Typography variant="caption" color="text.disabled" sx={{ ml: 'auto' }}>{e.origem}</Typography>
+                                                {abrir && e.sei && (
+                                                    <Chip label={rotuloSei(e.sei)} size="small" sx={{ height: 22, fontSize: '0.72rem', fontWeight: 600, maxWidth: 260, fontVariantNumeric: 'tabular-nums' }} />
+                                                )}
+                                                {abrir && e.anexos > 0 && (
+                                                    <Chip icon={<PictureAsPdfOutlined sx={{ fontSize: '0.95rem !important' }} />} label={`${e.anexos} ${e.anexos === 1 ? 'documento' : 'documentos'}`} size="small" sx={{ height: 22, fontSize: '0.72rem', fontWeight: 600 }} />
+                                                )}
+                                                {abrir && !e.sei && !e.anexos && (
+                                                    <Typography variant="caption" color="text.secondary">sem nº SEI e sem PDF</Typography>
+                                                )}
+                                                {abrir ? (
+                                                    <Box component="span" sx={{ ml: 'auto', display: 'inline-flex', alignItems: 'center', typography: 'caption', fontWeight: 700, color: corTexto(cat.cor) }}>
+                                                        Abrir reparo<ChevronRight sx={{ fontSize: 16 }} />
+                                                    </Box>
+                                                ) : (
+                                                    <Typography variant="caption" color="text.disabled" sx={{ ml: 'auto' }}>{e.origem}</Typography>
+                                                )}
                                             </Box>
                                         </Box>
                                     </Box>
@@ -544,6 +612,8 @@ export default function HistoricoDialog({ open, onClose, targetId, targetName, t
                 </Typography>
                 <Button onClick={onClose} variant="outlined" sx={{ borderRadius: 2, textTransform: 'none', fontWeight: 600 }}>Fechar</Button>
             </DialogActions>
+
+            <ReparoDetalheDialog open={Boolean(reparoAberto)} mov={reparoAberto} onClose={() => setReparoAberto(null)} />
         </Dialog>
     );
 }

@@ -29,6 +29,8 @@ export function infoStatus(m) {
             : { label: m.subtype === 'consumo' ? 'Consumida' : 'Saída concluída', cor: 'secondary' };
         case 'emReparo': return { label: 'Em reparo', cor: 'warning' };
         case 'devolvidaDeReparo': return { label: 'Voltou do reparo', cor: 'success' };
+        // Reparos de 2025 foram gravados assim e nunca tiveram retorno lançado (ver src/utils/reparos.js)
+        case 'em Reparo': return { label: 'Reparo (registro antigo)', cor: 'default' };
         case 'alocado': return { label: 'Alocado', cor: 'primary' };
         case 'pendente': return { label: 'Pendente', cor: 'default' };
         default: return { label: m?.status || '—', cor: 'default' };

@@ -7,6 +7,9 @@ import { TipoRotulo, StatusRotulo, AssinaturaRotulo, BotaoWhatsApp, infoTipo } f
 import { PrazoChip } from '../cautelas/PrazoCautela';
 import Comentarios from '../cautelas/Comentarios';
 import { diasDesde, fmtDataHora, isCautelaAberta, paraData } from '../../utils/cautelaPrazo';
+import useReparosDoMaterial from '../../hooks/useReparosDoMaterial';
+import { ehReparo, localDoReparo, seiDoReparo } from '../../utils/reparos';
+import ReparosDoMaterial, { ListaAnexos, SeiCopiavel } from '../reparos/ReparoPecas';
 
 function Linha({ label, children, valor }) {
     const conteudo = children ?? valor;
@@ -43,6 +46,9 @@ export default function MovDetalhesDrawer({ open, mov, onClose, acoes, podeEdita
     const [copiado, setCopiado] = useState(false);
 
     useEffect(() => { setEditando(false); setObs(mov?.observacoes || ''); setCopiado(false); setErroObs(''); }, [mov?.id, mov?.observacoes]);
+
+    // Reparo: os outros reparos do mesmo material vêm junto, cada um com os seus documentos
+    const { reparos: reparosDoMaterial } = useReparosDoMaterial(open && ehReparo(mov) ? mov.material : null);
 
     if (!mov) return null;
     const ehAlocacao = mov.origem === 'alocado';
@@ -171,14 +177,33 @@ export default function MovDetalhesDrawer({ open, mov, onClose, acoes, podeEdita
                     )}
                 </Bloco>
 
-                {(mov.repairLocation || mov.seiNumber || mov.motivoReparo) && (
+                {ehReparo(mov) ? (
+                    <>
+                        <Divider />
+                        <Bloco titulo="Reparo">
+                            <Linha label="Local" valor={localDoReparo(mov)} />
+                            <Linha label="Nº SEI">{seiDoReparo(mov) ? <SeiCopiavel sei={seiDoReparo(mov)} /> : null}</Linha>
+                            <Linha label="Motivo" valor={mov.motivoReparo} />
+                            <Box sx={{ mt: 1 }}>
+                                <ListaAnexos anexos={(reparosDoMaterial.find((r) => r.id === mov.id) || mov).anexos || []} vazio="Sem PDF ou foto neste reparo." />
+                            </Box>
+                        </Bloco>
+                        {reparosDoMaterial.some((r) => r.id !== mov.id) && (
+                            <>
+                                <Divider />
+                                <Bloco titulo={`Outros reparos deste material (${reparosDoMaterial.filter((r) => r.id !== mov.id).length})`}>
+                                    <ReparosDoMaterial reparos={reparosDoMaterial.filter((r) => r.id !== mov.id)} agora={agora} />
+                                </Bloco>
+                            </>
+                        )}
+                    </>
+                ) : (mov.repairLocation || mov.seiNumber || mov.motivoReparo) && (
                     <>
                         <Divider />
                         <Bloco titulo="Reparo">
                             <Linha label="Local" valor={mov.repairLocation} />
                             <Linha label="Nº SEI" valor={mov.seiNumber} />
                             <Linha label="Motivo" valor={mov.motivoReparo} />
-                            <Linha label="Anexos" valor={mov.anexos?.length ? `${mov.anexos.length} arquivo(s)` : null} />
                         </Bloco>
                     </>
                 )}

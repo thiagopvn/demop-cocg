@@ -67,6 +67,7 @@ import { collection, doc, getDoc, getDocs, query, where, orderBy, serverTimestam
 import { verifyToken } from "../../firebase/token";
 import { logAudit } from '../../firebase/auditLog';
 import MaterialLocalHint from '../../components/locais/MaterialLocalHint';
+import ReparosAnterioresAviso from '../../components/reparos/ReparosAnterioresAviso';
 import { aoAlterarInoperancia } from '../../services/inoperanciaService';
 
 const STEPS = {
@@ -1904,6 +1905,8 @@ export default function Movimentacao() {
                                             />
                                         </Grid>
                                     </Grid>
+                                    {/* Já esteve no reparo: os documentos anteriores continuam guardados */}
+                                    <ReparosAnterioresAviso materialId={tipoMovimentacao === 'reparo' ? materialSelected?.id : null} sx={{ mt: 2 }} />
                                 </CardContent>
                             </Card>
                         </Collapse>

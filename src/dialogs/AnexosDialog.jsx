@@ -38,6 +38,9 @@ import {
   formatFileSize,
   MAX_FILES,
 } from '../services/attachmentService';
+import useReparosDoMaterial from '../hooks/useReparosDoMaterial';
+import { anexosAcumulados } from '../utils/reparos';
+import ReparosDoMaterial from '../components/reparos/ReparoPecas';
 
 const DropZone = styled(Box, {
   shouldForwardProp: (prop) => prop !== 'isDragOver',
@@ -83,6 +86,12 @@ export default function AnexosDialog({ open, onClose, movimentacao, userRole, us
   const [error, setError] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
   const [lightboxUrl, setLightboxUrl] = useState(null);
+
+  // Os documentos dos outros reparos do mesmo material aparecem junto (acumulados), cada um no seu reparo
+  const { reparos: reparosDoMaterial } = useReparosDoMaterial(open && movimentacao?.type === 'reparo' ? movimentacao.material : null);
+  const deOutrosReparos = movimentacao
+    ? anexosAcumulados(reparosDoMaterial, movimentacao.id).outros.map((g) => ({ ...g.mov, anexos: g.anexos }))
+    : [];
 
   const isAdmin = userRole === 'admin' || userRole === 'admingeral';
   const canUpload = isAdmin && anexos.length < MAX_FILES;
@@ -277,7 +286,12 @@ export default function AnexosDialog({ open, onClose, movimentacao, userRole, us
           )}
 
           {/* Empty State */}
-          {anexos.length === 0 && !uploading && (
+          {anexos.length === 0 && !uploading && deOutrosReparos.length > 0 && (
+            <Typography variant="body2" color="text.secondary" sx={{ py: 1 }}>
+              Nenhum anexo neste reparo ainda.
+            </Typography>
+          )}
+          {anexos.length === 0 && !uploading && deOutrosReparos.length === 0 && (
             <Box sx={{ textAlign: 'center', py: 4 }}>
               <FileIcon sx={{ fontSize: 64, color: 'text.disabled', mb: 1 }} />
               <Typography variant="body1" color="text.secondary">
@@ -370,6 +384,18 @@ export default function AnexosDialog({ open, onClose, movimentacao, userRole, us
                 </Grid>
               ))}
             </Grid>
+          )}
+
+          {deOutrosReparos.length > 0 && (
+            <Box component="section" sx={{ mt: 3, pt: 2, borderTop: '1px solid', borderColor: 'divider' }}>
+              <Typography variant="subtitle2" component="h3" fontWeight={700}>
+                De outros reparos deste material
+              </Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
+                Cada documento continua guardado no reparo em que foi anexado.
+              </Typography>
+              <ReparosDoMaterial reparos={deOutrosReparos} />
+            </Box>
           )}
         </DialogContent>
 

@@ -87,7 +87,7 @@ export const exportarMovimentacoes = async (movimentacoes, nomeArquivo) => {
         const TIPOS = { cautela: 'Cautela', entrada: 'Entrada', 'saída': 'Saída', reparo: 'Reparo', troca: 'Troca c/ viatura', alocado: 'Alocado em viatura' };
         const STATUS = {
             cautelado: 'Em aberto', devolvido: 'Devolvido', transferido: 'Transferido', emEstoque: 'No estoque',
-            descartado: 'Saída concluída', emReparo: 'Em reparo', devolvidaDeReparo: 'Voltou do reparo', alocado: 'Alocado', pendente: 'Pendente',
+            descartado: 'Saída concluída', emReparo: 'Em reparo', devolvidaDeReparo: 'Voltou do reparo', 'em Reparo': 'Reparo (registro antigo)', alocado: 'Alocado', pendente: 'Pendente',
         };
         const PRAZO = { no_prazo: 'No prazo', atrasada: 'Atrasada', justificada: 'Justificada' };
         const dataHora = (v) => { const d = paraData(v); return d ? d.toLocaleString('pt-BR') : ''; };
