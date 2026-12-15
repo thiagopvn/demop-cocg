@@ -63,7 +63,7 @@ import UserSearch from "../../components/UserSearch";
 import db from "../../firebase/db";
 import { getQtdInoperante, getTotalUnidades, montarPatchInoperancia } from '../../utils/materialStatus';
 import { controlaCarga, getQtdCheios, getQtdVazios } from '../../utils/carga';
-import { collection, addDoc, updateDoc, doc, getDoc, getDocs, query, where, orderBy, serverTimestamp, writeBatch } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, query, where, orderBy, serverTimestamp, writeBatch } from "firebase/firestore";
 import { verifyToken } from "../../firebase/token";
 import { logAudit } from '../../firebase/auditLog';
 import MaterialLocalHint from '../../components/locais/MaterialLocalHint';
@@ -253,19 +253,25 @@ export default function Movimentacao() {
         if (saving) return;
         setSaving(true);
         try {
+            // Confere tudo antes de gravar qualquer coisa
             for (const itemMaterial of materiaisSelected) {
                 const material = itemMaterial.material;
-                const qtd = itemMaterial.quantidade;
-
                 if (!material || !material.id) {
                     showFeedback('error', 'Material inválido', 'Material sem ID válido encontrado.');
                     return;
                 }
-
-                if (material.estoque_atual < qtd) {
+                if (material.estoque_atual < itemMaterial.quantidade) {
                     showFeedback('warning', 'Estoque insuficiente', `Estoque insuficiente para: ${material.description}`);
                     return;
                 }
+            }
+
+            // Baixa do estoque e cautelas numa única gravação: ou entra tudo, ou não entra nada
+            // (antes, uma queda de conexão no meio deixava estoque baixado sem a cautela, ou só parte dos materiais).
+            const batch = writeBatch(db);
+            for (const itemMaterial of materiaisSelected) {
+                const material = itemMaterial.material;
+                const qtd = itemMaterial.quantidade;
 
                 const movementData = {
                     type: tipoMovimentacao,
@@ -291,10 +297,10 @@ export default function Movimentacao() {
                 }
 
 
-                const materialDocRef = doc(db, "materials", material.id);
-                await updateDoc(materialDocRef, { estoque_atual: material.estoque_atual - qtd });
-                await addDoc(collection(db, "movimentacoes"), movementData);
+                batch.update(doc(db, "materials", material.id), { estoque_atual: material.estoque_atual - qtd });
+                batch.set(doc(collection(db, "movimentacoes")), movementData);
             }
+            await batch.commit();
 
             for (const itemMaterial of materiaisSelected) {
                 logAudit({
@@ -729,44 +735,30 @@ export default function Movimentacao() {
             }
             updateData.ultima_movimentacao = serverTimestamp();
 
-            const materialDocRef = doc(db, "materials", materialSelected.id);
-            await updateDoc(materialDocRef, updateData);
-            await addDoc(collection(db, "movimentacoes"), movementData);
+            // Estoque, registro e (na saída para viatura) a linha da viatura numa única gravação:
+            // ou entra tudo, ou não entra nada.
+            const batch = writeBatch(db);
+            batch.update(doc(db, "materials", materialSelected.id), updateData);
+            batch.set(doc(collection(db, "movimentacoes")), movementData);
 
-            if (tipoMovimentacao === 'reparo') {
-                // Leva as unidades para a prateleira de inoperantes e pausa recorrencias
-                aoAlterarInoperancia({
-                    materialId: materialSelected.id,
-                    materialData: { ...materialSelected, estoque_atual: newEstoqueAtual, qtd_inoperante: updateData.qtd_inoperante, maintenance_status: updateData.maintenance_status },
-                    qtdAntes: getQtdInoperante(materialSelected),
-                    qtdDepois: updateData.qtd_inoperante,
-                    userId,
-                    userName,
-                    sincronizarMovimentacoes: false,
-                }).catch(() => {});
-            }
-
-            // Se saída para viatura, criar/atualizar viatura_materiais
             if (tipoMovimentacao === 'saída' && saidaSubtipo === 'viatura' && saidaViaturaSelected) {
-                const vmQuery = query(
+                const vmSnap = await getDocs(query(
                     collection(db, 'viatura_materiais'),
                     where('viatura_id', '==', saidaViaturaSelected.id),
                     where('material_id', '==', materialSelected.id),
                     where('status', '==', 'alocado')
-                );
-                const vmSnap = await getDocs(vmQuery);
+                ));
 
                 if (!vmSnap.empty) {
                     const existingDoc = vmSnap.docs[0];
-                    const existingData = existingDoc.data();
-                    await updateDoc(doc(db, 'viatura_materiais', existingDoc.id), {
-                        quantidade: existingData.quantidade + qtd,
+                    batch.update(doc(db, 'viatura_materiais', existingDoc.id), {
+                        quantidade: existingDoc.data().quantidade + qtd,
                         ultima_atualizacao: serverTimestamp(),
                         atualizado_por: userId,
                         atualizado_por_nome: userName,
                     });
                 } else {
-                    await addDoc(collection(db, 'viatura_materiais'), {
+                    batch.set(doc(collection(db, 'viatura_materiais')), {
                         viatura_id: saidaViaturaSelected.id,
                         viatura_prefixo: saidaViaturaSelected.prefixo || '',
                         viatura_description: saidaViaturaSelected.description,
@@ -781,11 +773,21 @@ export default function Movimentacao() {
                         origem: 'saida',
                     });
                 }
+                batch.update(doc(db, 'viaturas', saidaViaturaSelected.id), { ultima_movimentacao: serverTimestamp() });
+            }
+            await batch.commit();
 
-                // Atualizar viatura
-                await updateDoc(doc(db, 'viaturas', saidaViaturaSelected.id), {
-                    ultima_movimentacao: serverTimestamp(),
-                });
+            if (tipoMovimentacao === 'reparo') {
+                // Leva as unidades para a prateleira de inoperantes e pausa recorrencias
+                aoAlterarInoperancia({
+                    materialId: materialSelected.id,
+                    materialData: { ...materialSelected, estoque_atual: newEstoqueAtual, qtd_inoperante: updateData.qtd_inoperante, maintenance_status: updateData.maintenance_status },
+                    qtdAntes: getQtdInoperante(materialSelected),
+                    qtdDepois: updateData.qtd_inoperante,
+                    userId,
+                    userName,
+                    sincronizarMovimentacoes: false,
+                }).catch(() => {});
             }
 
             const tipoLabels = { entrada: 'Entrada', cautela: 'Cautela', 'saída': 'Saída', reparo: 'Inoperante' };

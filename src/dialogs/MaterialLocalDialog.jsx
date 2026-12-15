@@ -218,7 +218,7 @@ export default function MaterialLocalDialog({ open, onClose, material, loggedUse
         <Dialog open={open} onClose={busy ? undefined : onClose} maxWidth="sm" fullWidth fullScreen={isMobile} aria-labelledby="local-demop-titulo">
             <DialogTitle component="div" sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, pb: 1.5, borderBottom: '1px solid', borderColor: 'divider' }}>
                 <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <Typography id="local-demop-titulo" variant="h6" component="h2" sx={{ fontWeight: 700, lineHeight: 1.25 }}>
+                    <Typography variant="h6" component="h2" sx={{ fontWeight: 700, lineHeight: 1.25 }}>
                         Local no DEMOP
                     </Typography>
                     <Typography variant="body2" color="text.secondary" sx={{ overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', wordBreak: 'break-word' }}>

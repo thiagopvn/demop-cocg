@@ -223,6 +223,9 @@ export function descreverLog(log) {
         case 'user_delete':
             out.frase = `Excluiu o usuário ${alvo}`;
             break;
+        case 'cadastro_movimentacoes_passadas':
+            out.frase = `Passou ${d.movimentacoes || 0} registro(s) de ${d.de || 'outro cadastro'} para ${alvo}${d.em_aberto ? ` (${d.em_aberto} em aberto)` : ''}`;
+            break;
         case 'user_password_reset':
             out.frase = `Resetou a senha de ${alvo}`;
             break;

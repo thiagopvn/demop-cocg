@@ -77,6 +77,7 @@ export const ACTION_LABELS = {
     user_create: 'Criou usuário',
     user_update: 'Editou usuário',
     user_delete: 'Excluiu usuário',
+    cadastro_movimentacoes_passadas: 'Passou registros para outro cadastro',
     user_password_reset: 'Resetou senha de usuário',
     user_deactivate: 'Desativou usuário',
     user_activate: 'Ativou usuário',

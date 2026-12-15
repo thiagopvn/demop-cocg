@@ -3,6 +3,7 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 import db, { auth } from '../firebase/db';
 import { verifyToken } from '../firebase/token';
+import { papelEfetivo } from '../utils/papeis';
 
 /**
  * Usuario logado: papel/username vem do JWT (imediato) e nome completo, foto e
@@ -41,7 +42,7 @@ export default function useCurrentUser() {
                         ...u,
                         fullName: d.full_name || u.fullName,
                         username: d.username || u.username,
-                        role: d.role || u.role,
+                        role: d.role ? papelEfetivo(d.role) : u.role,
                         fotoUrl: d.foto_url || null,
                         obm: d.OBM || '',
                         posto: d.posto || '',

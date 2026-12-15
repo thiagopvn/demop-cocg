@@ -15,8 +15,10 @@ const OUTROS = '__outros';
  * @param onChange     (local) => void
  * @param quantidades  Map local_id -> unidades DESTE material no local (mostra onde ele já está)
  * @param excluirId    local que não pode ser escolhido (ex.: a origem, ao mover)
+ * @param aoEscolherTipo  (tipoKey) => void — opcional (filtros): mostra a opção "Qualquer" do tipo aberto
+ * @param tipoMarcado     tipo escolhido por "Qualquer" (para marcar a opção)
  */
-export default function EscolherLocal({ locais = [], tipos = [], valor, onChange, quantidades, excluirId, disabled = false, rotulo = 'Local' }) {
+export default function EscolherLocal({ locais = [], tipos = [], valor, onChange, quantidades, excluirId, disabled = false, rotulo = 'Local', aoEscolherTipo, tipoMarcado }) {
     const theme = useTheme();
     const tom = theme.palette.mode === 'dark' ? 'light' : 'dark';
 
@@ -52,6 +54,7 @@ export default function EscolherLocal({ locais = [], tipos = [], valor, onChange
             if (g) setAba(g);
             return;
         }
+        if (tipoMarcado && grupos.some((g) => g.key === tipoMarcado)) { setAba(tipoMarcado); return; }
         setAba((atual) => {
             if (atual && grupos.some((g) => g.key === atual)) return atual;
             let melhor = null;
@@ -63,10 +66,23 @@ export default function EscolherLocal({ locais = [], tipos = [], valor, onChange
             return melhor || grupos[0]?.key || null;
         });
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [valor?.id, grupos]);
+    }, [valor?.id, grupos, tipoMarcado]);
 
     const grupo = grupos.find((g) => g.key === aba) || grupos[0];
     if (!grupo) return null;
+
+    const estiloOpcao = (escolhido, largo) => ({
+        minWidth: largo ? 0 : 56, minHeight: 48, px: largo ? 1.5 : 0.5, py: 0.5,
+        display: 'flex', flexDirection: 'column', justifyContent: 'center', borderRadius: 1,
+        border: '1px solid', borderColor: escolhido ? 'primary.main' : 'divider',
+        bgcolor: escolhido ? 'primary.main' : 'background.paper',
+        color: escolhido ? 'primary.contrastText' : 'text.primary',
+        transition: 'background-color 0.12s ease, border-color 0.12s ease',
+        '&:hover': { borderColor: escolhido ? 'primary.main' : 'text.secondary' },
+        '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
+        '&.Mui-disabled': { opacity: 0.5 },
+    });
+    const qualquer = aoEscolherTipo && grupo.key !== OUTROS;
 
     return (
         <Box>
@@ -80,6 +96,18 @@ export default function EscolherLocal({ locais = [], tipos = [], valor, onChange
                 />
             )}
             <Box role="radiogroup" aria-label={rotulo} sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+                {qualquer && (
+                    <ButtonBase
+                        role="radio"
+                        aria-checked={tipoMarcado === grupo.key}
+                        aria-label={`Qualquer local em ${grupo.label}`}
+                        disabled={disabled}
+                        onClick={() => aoEscolherTipo(grupo.key)}
+                        sx={estiloOpcao(tipoMarcado === grupo.key, true)}
+                    >
+                        <Typography component="span" sx={{ fontSize: '0.875rem', fontWeight: 700, lineHeight: 1.2 }}>Qualquer</Typography>
+                    </ButtonBase>
+                )}
                 {grupo.itens.map((l) => {
                     const escolhido = valor?.id === l.id;
                     const temNumero = Number.isFinite(Number(l.numero)) && grupo.key !== OUTROS;
@@ -92,17 +120,7 @@ export default function EscolherLocal({ locais = [], tipos = [], valor, onChange
                             aria-label={`${l.nome}${aqui > 0 ? `, já tem ${aqui}` : ''}${l.inoperantes ? ', local de inoperantes' : ''}`}
                             disabled={disabled}
                             onClick={() => onChange(escolhido ? null : l)}
-                            sx={{
-                                minWidth: temNumero ? 56 : 0, minHeight: 48, px: temNumero ? 0.5 : 1.5, py: 0.5,
-                                display: 'flex', flexDirection: 'column', justifyContent: 'center', borderRadius: 1,
-                                border: '1px solid', borderColor: escolhido ? 'primary.main' : 'divider',
-                                bgcolor: escolhido ? 'primary.main' : 'background.paper',
-                                color: escolhido ? 'primary.contrastText' : 'text.primary',
-                                transition: 'background-color 0.12s ease, border-color 0.12s ease',
-                                '&:hover': { borderColor: escolhido ? 'primary.main' : 'text.secondary' },
-                                '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
-                                '&.Mui-disabled': { opacity: 0.5 },
-                            }}
+                            sx={estiloOpcao(escolhido, !temNumero)}
                         >
                             <Typography component="span" sx={{ fontSize: temNumero ? '1rem' : '0.875rem', fontWeight: 700, lineHeight: 1.2, fontVariantNumeric: 'tabular-nums' }}>
                                 {temNumero ? formatarNumero(l.numero) : l.nome}

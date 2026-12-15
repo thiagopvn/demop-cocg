@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import {
   IconButton, Table, TableHead, TableBody, TableRow, TableCell, Typography, Tooltip, Dialog, DialogTitle, DialogContent, DialogActions,
   Button, TextField, InputAdornment, Chip, Box, Menu, MenuItem, ListItemIcon, ListItemText, Divider, Paper, Drawer, Skeleton, Snackbar, Alert,
@@ -41,6 +41,10 @@ import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
 import DrawIcon from "@mui/icons-material/Draw";
 import { estaOnline } from "../../services/presencaService";
 import { nomeComPosto } from "../../hooks/useListasMilitares";
+import { FiltroPilulas } from "../../components/pesquisa/PesquisaUi";
+import PassarCadastroDialog from "../../dialogs/PassarCadastroDialog";
+import { agruparRepetidos, cadastroComMesmoRg, chaveRg, contarCautelasAbertas } from "../../services/cadastroService";
+import { papelAntigo } from "../../utils/papeis";
 
 const PontoOnline = ({ online, children }) => (
   <Badge overlap="circular" anchorOrigin={{ vertical: "bottom", horizontal: "right" }} variant="dot" invisible={!online} sx={{ "& .MuiBadge-badge": { bgcolor: "#22c55e", boxShadow: "0 0 0 2px #fff", width: 11, height: 11, borderRadius: "50%" } }}>
@@ -87,6 +91,10 @@ export default function Usuario() {
   const [ordem, setOrdem] = useState("nome");
   const [visiveis, setVisiveis] = useState(60);
   const [detalheId, setDetalheId] = useState(null);
+  // Cadastros para conferir: "rg" (RG repetido), "usuario" (usuário repetido) ou "papel" (papel antigo)
+  const [filtroConferir, setFiltroConferir] = useState("");
+  const [cautelasAbertas, setCautelasAbertas] = useState(new Map());
+  const [passando, setPassando] = useState(null); // { origem, motivo }
   const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "info" });
   const navigate = useNavigate();
   const [presencas, setPresencas] = useState(new Map());
@@ -175,7 +183,7 @@ export default function Usuario() {
   }, [userRole, userId]);
 
   // Filtrar usuarios localmente
-  useEffect(() => { setVisiveis(60); }, [debouncedSearchTerm, filtroPapel, filtroObm, filtroStatus, ordem]);
+  useEffect(() => { setVisiveis(60); }, [debouncedSearchTerm, filtroPapel, filtroObm, filtroStatus, ordem, filtroConferir]);
 
   const users = useMemo(() => {
     if (!debouncedSearchTerm || debouncedSearchTerm.trim().length === 0) {
@@ -210,7 +218,15 @@ export default function Usuario() {
     }
   };
 
+  // RG repetido manda a cautela para a ficha errada: não cria nem grava um segundo cadastro com o mesmo RG
+  // (o erro aparece dentro do formulário, que fica aberto)
+  const barrarRgRepetido = (rg, ignorarId) => {
+    const outro = cadastroComMesmoRg(allUsers, rg, ignorarId);
+    if (outro) throw new Error(`RG ${rg} já cadastrado: ${nomeComPosto(outro) || outro.username}${outro.OBM ? ` (${outro.OBM})` : ""}. Use esse cadastro em vez de criar outro.`);
+  };
+
   const handleSaveUser = async (data) => {
+    barrarRgRepetido(data.rg);
     try {
       await callCreateUserAccount({
         username: data.username,
@@ -244,7 +260,16 @@ export default function Usuario() {
     }
   };
 
+  const abrirPassar = (u, motivo) => setPassando({ origem: { id: u.id, nome: nomeComPosto(u) || u.username, rg: u.rg }, motivo });
+
   const handleDelete = (id) => {
+    // Cadastro com cautela em aberto não é excluído: a cautela ficaria sem dono
+    const abertas = cautelasAbertas.get(id) || 0;
+    const alvo = allUsers.find((u) => u.id === id);
+    if (abertas > 0 && alvo) {
+      abrirPassar(alvo, `Este cadastro tem ${abertas} ${abertas === 1 ? "cautela em aberto" : "cautelas em aberto"}. Passe para outro cadastro (ou registre a devolução) antes de excluir.`);
+      return;
+    }
     setUserToDeleteId(id);
     setDeleteDialogOpen(true);
   };
@@ -275,7 +300,8 @@ export default function Usuario() {
         });
       } catch (error) {
         console.error("Erro ao excluir usuário:", error);
-        notificar("Erro ao excluir usuário", "error");
+        // O servidor também barra cadastro com cautela em aberto: mostra o motivo
+        notificar(error?.code === "functions/failed-precondition" && error.message ? error.message : "Erro ao excluir usuário", "error");
       }
     } else {
       notificar("Você não tem permissão para excluir usuários. Apenas administradores podem realizar esta ação.", "warning");
@@ -309,6 +335,9 @@ export default function Usuario() {
 
   // Função para salvar as alterações do usuário
   const handleEditUser = async (data) => {
+    // Só barra quando o RG foi trocado para o de outro cadastro (os repetidos que já existem continuam editáveis)
+    const anterior = allUsers.find((u) => u.id === data.id);
+    if (chaveRg(anterior?.rg) !== chaveRg(data.rg)) barrarRgRepetido(data.rg, data.id);
     try {
       const userDocRef = doc(db, "users", data.id);
       const updateData = {
@@ -451,13 +480,31 @@ export default function Usuario() {
     return { total: allUsers.length, ativos, inativos: allUsers.length - ativos, porPapel };
   }, [allUsers]);
 
+  const repetidos = useMemo(() => agruparRepetidos(allUsers), [allUsers]);
+  const paraConferir = useMemo(() => [
+    { valor: "rg", label: "RG repetido", contagem: repetidos.idsRg.size },
+    { valor: "usuario", label: "Usuário repetido", contagem: repetidos.idsUsuario.size },
+    { valor: "papel", label: "Papel antigo", contagem: allUsers.filter((u) => papelAntigo(u.role)).length },
+  ].filter((o) => o.contagem > 0), [repetidos, allUsers]);
+
+  const recarregarCautelasAbertas = useCallback(() => {
+    contarCautelasAbertas().then(setCautelasAbertas).catch((e) => console.error("Cautelas em aberto por cadastro:", e));
+  }, []);
+  useEffect(() => { if (isAdmin) recarregarCautelasAbertas(); }, [isAdmin, recarregarCautelasAbertas]);
+
   const usuariosVisiveis = useMemo(() => {
     let lista = users;
     if (filtroPapel) lista = lista.filter((u) => u.role === filtroPapel);
+    if (filtroConferir === "rg") lista = lista.filter((u) => repetidos.idsRg.has(u.id));
+    if (filtroConferir === "usuario") lista = lista.filter((u) => repetidos.idsUsuario.has(u.id));
+    if (filtroConferir === "papel") lista = lista.filter((u) => papelAntigo(u.role));
     if (filtroObm) lista = lista.filter((u) => (u.OBM || "") === filtroObm);
     if (filtroStatus === "ativos") lista = lista.filter((u) => u.ativo !== false);
     if (filtroStatus === "inativos") lista = lista.filter((u) => u.ativo === false);
     lista = [...lista];
+    // Repetidos lado a lado: quem divide o RG (ou o usuário) fica junto na lista
+    if (filtroConferir === "rg") return lista.sort((a, b) => chaveRg(a.rg).localeCompare(chaveRg(b.rg), "pt-BR", { numeric: true }) || (a.full_name || "").localeCompare(b.full_name || "", "pt-BR"));
+    if (filtroConferir === "usuario") return lista.sort((a, b) => String(a.username || "").toLowerCase().localeCompare(String(b.username || "").toLowerCase(), "pt-BR") || (a.full_name || "").localeCompare(b.full_name || "", "pt-BR"));
     if (ordem === "recentes") {
       lista.sort((a, b) => (b.created_at?.toDate?.()?.getTime() || 0) - (a.created_at?.toDate?.()?.getTime() || 0));
     } else if (ordem === "obm") {
@@ -467,13 +514,13 @@ export default function Usuario() {
       lista.sort((a, b) => numerico(a) - numerico(b) || (a.full_name || a.username || "").localeCompare(b.full_name || b.username || "", "pt-BR"));
     }
     return lista;
-  }, [users, filtroPapel, filtroObm, filtroStatus, ordem]);
+  }, [users, filtroPapel, filtroObm, filtroStatus, ordem, filtroConferir, repetidos]);
 
   const paginaAtual = usuariosVisiveis.slice(0, visiveis);
-  const filtrosAtivos = Boolean(filtroPapel || filtroObm || filtroStatus !== "todos" || debouncedSearchTerm);
+  const filtrosAtivos = Boolean(filtroPapel || filtroObm || filtroStatus !== "todos" || debouncedSearchTerm || filtroConferir);
   const detalhe = detalheId ? allUsers.find((u) => u.id === detalheId) : null;
 
-  const limparFiltros = () => { setFiltroPapel(""); setFiltroObm(""); setFiltroStatus("todos"); setSearchTerm(""); };
+  const limparFiltros = () => { setFiltroPapel(""); setFiltroObm(""); setFiltroStatus("todos"); setSearchTerm(""); setFiltroConferir(""); };
   const abrirDetalhe = (u) => { setDetalheId(u.id); };
   const fecharDetalhe = () => setDetalheId(null);
 
@@ -513,7 +560,7 @@ export default function Usuario() {
 
   const papelChip = (role, tamanho = "small") => (
     <Chip
-      label={ROLE_LABELS[role] || role || "—"}
+      label={ROLE_LABELS[role] || (role ? `${role} (papel antigo)` : "—")}
       size={tamanho}
       sx={{ height: tamanho === "small" ? 22 : 26, fontSize: tamanho === "small" ? "0.68rem" : "0.75rem", fontWeight: 700, bgcolor: alpha(ROLE_COLORS[role] || ROLE_COLORS.user, 0.12), color: ROLE_COLORS[role] || ROLE_COLORS.user, border: `1px solid ${alpha(ROLE_COLORS[role] || ROLE_COLORS.user, 0.35)}` }}
     />
@@ -584,6 +631,25 @@ export default function Usuario() {
                 <Box key={r} sx={{ display: "contents" }}>
                   {cartaoEstatistica(ROLE_LABELS[r], estatisticas.porPapel[r], ROLE_COLORS[r], filtroPapel === r, () => setFiltroPapel(filtroPapel === r ? "" : r), <ShieldIcon fontSize="small" />)}
                 </Box>
+              )}
+            </Box>
+          )}
+
+          {/* Cadastros que pedem atenção (clique filtra) */}
+          {isAdmin && paraConferir.length > 0 && (
+            <Box sx={{ mb: 2 }}>
+              <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+                <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 600 }}>Para conferir</Typography>
+                <FiltroPilulas rotulo="Cadastros para conferir" opcoes={paraConferir} valor={filtroConferir} onChange={(v) => setFiltroConferir(filtroConferir === v ? "" : v)} />
+              </Box>
+              {filtroConferir && (
+                <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5, maxWidth: 720 }}>
+                  {{
+                    rg: "Cadastros com o mesmo RG, lado a lado. A cautela pode ter ido para a ficha errada: abra o cadastro que sobra, passe os registros para o certo e exclua o repetido.",
+                    usuario: "Cadastros com o mesmo nome de usuário, lado a lado. Troque o usuário de um deles ou, se for a mesma pessoa, passe os registros e exclua o repetido.",
+                    papel: "Papel que não existe mais (ex.: editor). Entram no app como militar comum; edite o cadastro e escolha o papel certo.",
+                  }[filtroConferir]}
+                </Typography>
               )}
             </Box>
           )}
@@ -764,6 +830,7 @@ export default function Usuario() {
                   ["Telefone", detalhe.telefone || "—", <PhoneIcon fontSize="small" key="tel" />],
                   ["E-mail", detalhe.email || "—", <EmailIcon fontSize="small" key="mail" />],
                   ["Cadastrado em", formatarData(detalhe.created_at), <CalendarTodayIcon fontSize="small" key="cad" />],
+                  ...(isAdmin ? [["Cautelas em aberto", String(cautelasAbertas.get(detalhe.id) || 0), <DrawIcon fontSize="small" key="caut" />]] : []),
                 ].map(([rotulo, valor, icone]) => (
                   <Box key={rotulo} sx={{ display: "flex", alignItems: "center", gap: 1.5, py: 1.1, borderBottom: `1px solid ${alpha(theme.palette.divider, 0.7)}` }}>
                     <Box sx={{ width: 34, height: 34, borderRadius: 1.5, display: "flex", alignItems: "center", justifyContent: "center", bgcolor: alpha(theme.palette.primary.main, 0.08), color: "primary.main", flexShrink: 0 }}>{icone}</Box>
@@ -795,12 +862,23 @@ export default function Usuario() {
                   ) : (
                     <Button variant="outlined" startIcon={<ContentCopyIcon />} onClick={() => handleCopyToClipboard(detalhe)} sx={{ borderRadius: 2, textTransform: "none", fontWeight: 700 }}>Copiar CSV</Button>
                   )}
+                  <Button variant="text" onClick={() => { abrirPassar(detalhe); fecharDetalhe(); }} sx={{ borderRadius: 2, textTransform: "none", fontWeight: 700, gridColumn: "span 2" }}>Passar cautelas para outro cadastro</Button>
                   <Button variant="text" color="error" startIcon={<DeleteIcon />} onClick={() => { handleDelete(detalhe.id); fecharDetalhe(); }} sx={{ borderRadius: 2, textTransform: "none", fontWeight: 700, gridColumn: "span 2" }}>Excluir usuário</Button>
                 </Box>
               )}
             </Box>
           )}
         </Drawer>
+
+        <PassarCadastroDialog
+          open={Boolean(passando)}
+          onClose={() => setPassando(null)}
+          origem={passando?.origem}
+          motivo={passando?.motivo}
+          usuarios={allUsers}
+          autor={{ userId, userName }}
+          onFeito={({ mensagem }) => { notificar(mensagem, "success"); recarregarCautelasAbertas(); }}
+        />
 
         <UsuarioDialog
           open={dialogOpen}

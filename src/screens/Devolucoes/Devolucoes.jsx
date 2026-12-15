@@ -68,7 +68,7 @@ import {
   where,
   getDocs,
   doc,
-  updateDoc,
+  writeBatch,
   getDoc,
   serverTimestamp,
 } from "firebase/firestore";
@@ -450,7 +450,15 @@ export default function Devolucoes() {
     try {
       const docRef = doc(db, "movimentacoes", movimentacao.id);
       const newStatus = includeReparo ? "devolvidaDeReparo" : "devolvido";
-      await updateDoc(docRef, {
+      // Registro antigo sem material (ou de material já excluído): a devolução é gravada mesmo assim
+      const materialId = movimentacao.material;
+      const docRefMaterial = materialId ? doc(db, "materials", materialId) : null;
+      const materialSnap = docRefMaterial ? await getDoc(docRefMaterial) : null;
+
+      // Devolução e volta ao estoque numa única gravação: ou entram as duas, ou nenhuma
+      // (antes, uma queda de conexão no meio deixava a cautela devolvida sem o estoque de volta).
+      const batch = writeBatch(db);
+      batch.update(docRef, {
         status: newStatus,
         returned_date: serverTimestamp(),
         user_acknowledged_return: false,
@@ -458,22 +466,15 @@ export default function Devolucoes() {
         devolvido_por: loggedUserId || null,
         devolvido_por_nome: loggedUserName || null,
       });
+      if (materialSnap?.exists()) {
+        const quantidadeAtual = materialSnap.data().estoque_atual || 0;
+        batch.update(docRefMaterial, { estoque_atual: quantidadeAtual + movimentacao.quantity });
+      }
+      await batch.commit();
 
-      const materialId = movimentacao.material;
-      const docRefMaterial = doc(db, "materials", materialId);
-      const materialSnap = await getDoc(docRefMaterial);
-
-      if (materialSnap.exists()) {
-        const materialData = materialSnap.data();
-        const quantidadeDevolvida = movimentacao.quantity;
-        const quantidadeAtual = materialData.estoque_atual || 0;
-        const novaQuantidade = quantidadeAtual + quantidadeDevolvida;
-        await updateDoc(docRefMaterial, { estoque_atual: novaQuantidade });
-
-        // Retorno de reparo: deixa de ser inoperante, sai da prateleira de inoperantes
-        if (includeReparo) {
-          await aposRetornoDeReparo({ movimentacao, userId: loggedUserId, userName: loggedUserName, estoqueJaRestaurado: true });
-        }
+      // Retorno de reparo: deixa de ser inoperante, sai da prateleira de inoperantes
+      if (materialSnap?.exists() && includeReparo) {
+        await aposRetornoDeReparo({ movimentacao, userId: loggedUserId, userName: loggedUserName, estoqueJaRestaurado: true });
       }
 
       setMovimentacoes((prev) =>

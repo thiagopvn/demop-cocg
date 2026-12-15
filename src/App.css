@@ -137,3 +137,19 @@ body {
         --demop-bottom-nav: calc(64px + env(safe-area-inset-bottom, 0px));
     }
 }
+
+/* App instalado no iPhone: a barra de status e transparente e o texto dela (hora, sinal, bateria) e
+   branco. No tema claro o topo do app e branco e o texto sumia. Esta faixa na cor do sistema fica
+   atras da barra de status em todas as telas e janelas. Onde nao ha barra sobre a pagina (Android,
+   navegador, computador) a area segura e 0 e a faixa nao aparece. */
+body::before {
+    content: '';
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: env(safe-area-inset-top, 0px);
+    background: #1e3a5f;
+    z-index: 2147483000;
+    pointer-events: none;
+}

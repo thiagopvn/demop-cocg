@@ -40,7 +40,6 @@ import {
     FormControl,
     Select,
     InputLabel,
-    ListSubheader,
     ButtonBase
 } from '@mui/material';
 import {
@@ -102,8 +101,8 @@ import { findDuplicateGroups } from '../../utils/materialSimilarity';
 import { useLocaisArmazenamento, useAlocacoesLocais } from '../../hooks/useLocais';
 import { resumirLocalizacao, alocacaoComoLocal, ordenarLocais, normalizarTexto, removerAlocacoesDoMaterial, descreverNoLocal, descreverAlocacoes } from '../../services/localizacaoService';
 import { conferirMateriais } from '../../services/conferenciaService';
+import FiltroLocal from '../../components/locais/FiltroLocal';
 import ConferenciaInfo from '../../components/material/ConferenciaInfo';
-import { TipoLocalIcon } from '../../components/locais/LocalChip';
 import BuscaPorFoto from '../../components/BuscaPorFoto';
 import CargaBadge from '../../components/CargaBadge';
 import { controlaCarga, resumoCarga, totalizarCarga, CORES_CARGA } from '../../utils/carga';
@@ -1476,39 +1475,7 @@ const Material = () => {
                                 <MenuItem value="com_vazios" sx={{ color: CORES_CARGA.vazio, fontWeight: 600 }}>Com vazios (recarga)</MenuItem>
                             </Select>
                         </FormControl>
-                        <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 190 } }}>
-                            <InputLabel id="filter-local-label">Local no DEMOP</InputLabel>
-                            <Select
-                                labelId="filter-local-label"
-                                value={filterLocal}
-                                label="Local no DEMOP"
-                                onChange={(e) => setFilterLocal(e.target.value)}
-                                sx={{ borderRadius: 2, fontSize: '0.85rem' }}
-                                MenuProps={{ PaperProps: { sx: { maxHeight: 420 } } }}
-                            >
-                                <MenuItem value="">Todos</MenuItem>
-                                <MenuItem value="sem_local">
-                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, color: 'warning.main', fontWeight: 600 }}>
-                                        <WarningAmber fontSize="small" /> Sem local definido
-                                    </Box>
-                                </MenuItem>
-                                <MenuItem value="com_local">Com local definido</MenuItem>
-                                {tiposLocais.map(t => [
-                                    <ListSubheader key={`h-${t.key}`} sx={{ lineHeight: '32px', fontWeight: 700, color: t.cor }}>
-                                        {t.plural || t.label}
-                                    </ListSubheader>,
-                                    <MenuItem key={`tipo-${t.key}`} value={`tipo:${t.key}`} sx={{ fontWeight: 600 }}>
-                                        <TipoLocalIcon tipo={t.key} sx={{ fontSize: 16, mr: 1, color: t.cor }} />
-                                        Qualquer {t.label.toLowerCase()}
-                                    </MenuItem>,
-                                    ...locais.filter(l => l.tipo === t.key).map(l => (
-                                        <MenuItem key={`local-${l.id}`} value={`local:${l.id}`} sx={{ pl: 4 }}>
-                                            {l.nome}{l.inoperantes ? ' · inoperantes' : ''}
-                                        </MenuItem>
-                                    )),
-                                ])}
-                            </Select>
-                        </FormControl>
+                        <FiltroLocal valor={filterLocal} onChange={setFilterLocal} locais={locais} tipos={tiposLocais} sx={{ minWidth: { xs: '100%', sm: 190 } }} />
                         {isAdminGeral && (
                             <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 150 } }}>
                                 <InputLabel id="filter-imagem-label">Imagem</InputLabel>

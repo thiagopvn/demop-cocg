@@ -5,9 +5,24 @@ const { initializeApp } = require("firebase-admin/app");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const { getAuth } = require("firebase-admin/auth");
 
+const { escolherPorSenha } = require("./cadastros");
+
 initializeApp();
 const db = getFirestore();
 const auth = getAuth();
+
+// Entre cadastros com a mesma chave de login (usuário, e-mail ou RG repetido), escolhe o que tem a
+// senha informada (e, entre esses, o ativo). Com um só cadastro não lê nada a mais.
+async function escolherCadastro(docs, password) {
+  if (docs.length === 1) return docs[0];
+  const candidatos = [];
+  for (const d of docs) {
+    const sec = await db.collection("user_secrets").doc(d.id).get();
+    candidatos.push({ id: d.id, ativo: d.data().ativo !== false, senha: sec.exists ? sec.data().password : null });
+  }
+  const id = escolherPorSenha(candidatos, password);
+  return docs.find((d) => d.id === id) || docs[0];
+}
 
 // ============================================================
 // Helper: verify caller has admin or admingeral role
@@ -48,41 +63,19 @@ exports.verifyLogin = onCall({ region: "southamerica-east1" }, async (request) =
     throw new HttpsError("invalid-argument", "Username e senha são obrigatórios.");
   }
 
-  // Search by username, then email, then RG
-  let snap = await db
-    .collection("users")
-    .where("username", "==", username)
-    .limit(1)
-    .get();
-
+  // Search by username, then email, then RG. Pode haver mais de um cadastro com o mesmo usuário ou o
+  // mesmo RG: entra no que tem a senha informada (ver escolherCadastro), nunca "no primeiro que achar".
+  let snap = await db.collection("users").where("username", "==", username).get();
   if (snap.empty) {
-    snap = await db
-      .collection("users")
-      .where("email", "==", username)
-      .limit(1)
-      .get();
+    snap = await db.collection("users").where("email", "==", username).get();
   }
-
-  let userDoc = snap.empty ? null : snap.docs[0];
-
-  if (!userDoc) {
-    // Login por RG: pode haver mais de um cadastro com o mesmo RG. Escolhe o que tem a senha informada
-    // (e, entre esses, o ativo); assim ninguém entra na conta errada.
-    const porRg = await db.collection("users").where("rg", "==", username).get();
-    if (porRg.empty) {
-      throw new HttpsError("not-found", "Usuário não encontrado.");
-    }
-    if (porRg.size === 1) {
-      userDoc = porRg.docs[0];
-    } else {
-      const candidatos = [];
-      for (const d of porRg.docs) {
-        const sec = await db.collection("user_secrets").doc(d.id).get();
-        if (sec.exists && String(sec.data().password) === String(password)) candidatos.push(d);
-      }
-      userDoc = candidatos.find((d) => d.data().ativo !== false) || candidatos[0] || porRg.docs[0];
-    }
+  if (snap.empty) {
+    snap = await db.collection("users").where("rg", "==", username).get();
   }
+  if (snap.empty) {
+    throw new HttpsError("not-found", "Usuário não encontrado.");
+  }
+  const userDoc = await escolherCadastro(snap.docs, password);
 
   const userData = userDoc.data();
   const userId = userDoc.id;
@@ -291,6 +284,13 @@ exports.createUserAccount = onCall({ region: "southamerica-east1" }, async (requ
     throw new HttpsError("already-exists", "Email já cadastrado.");
   }
 
+  // RG repetido manda a cautela para a ficha errada: um RG, um cadastro
+  const rgSnap = await db.collection("users").where("rg", "==", rg).limit(1).get();
+  if (!rgSnap.empty) {
+    const outro = rgSnap.docs[0].data();
+    throw new HttpsError("already-exists", `RG ${rg} já cadastrado: ${outro.full_name || outro.username}.`);
+  }
+
   // Create user doc (without password)
   const userRef = await db.collection("users").add({
     username,
@@ -337,6 +337,12 @@ exports.deleteUserAccount = onCall({ region: "southamerica-east1" }, async (requ
   // Hierarchy: only admingeral can delete admingeral users
   if (userDoc.data().role === "admingeral" && request.auth.token.role !== "admingeral") {
     throw new HttpsError("permission-denied", "Apenas o administrador geral pode excluir usuários admingeral.");
+  }
+
+  // Cadastro com cautela em aberto não é excluído: a cautela ficaria sem dono (ninguém assina nem é cobrado)
+  const abertas = await db.collection("movimentacoes").where("user", "==", userId).where("status", "==", "cautelado").limit(1).get();
+  if (!abertas.empty) {
+    throw new HttpsError("failed-precondition", "Este cadastro tem cautela em aberto. Passe para outro cadastro ou registre a devolução antes de excluir.");
   }
 
   // Delete user_secrets

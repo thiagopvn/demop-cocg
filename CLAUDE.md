@@ -33,13 +33,17 @@ CategoriaProvider → MaterialProvider → ThemeProviderWrapper → App
 
 ### Role-Based Access Control
 
-Three roles with cascading permissions defined in `src/App.jsx` via `PrivateRoute`:
+Five roles (`PAPEIS` in `src/utils/papeis.js`), enforced by `PrivateRoute` in `src/App.jsx` and by `firestore.rules` (claim `role` of the Firebase Auth token):
 
 | Role | Access |
 |------|--------|
-| `user` | Dashboard only (`/home`) |
-| `editor` | Dashboard + all operational features |
-| `admin` | Everything, including user management (`/usuario`) |
+| `user` | `/home` (own cautelas: sign, comprovantes), `/perfil`, chat |
+| `chefe` | Same routes as `user`; the rules also let it update `materials` / `viaturas` / `viatura_materiais` (conference) |
+| `admin` | All operational screens, including `/usuario` |
+| `BensPatrimoniais` | Same as `admin` + `/bens-patrimoniais` and `/orcamento` |
+| `admingeral` | Everything (+ `/atividades`, `/acessos`, Histórico, deletes, Operações editing) |
+
+The old role `editor` no longer exists in any route or rule: `papelEfetivo()` (used by `token.js` and `useCurrentUser`) treats any unknown role as `user` (never promotes). The Usuários screen lists those cadastros under "Para conferir → Papel antigo" so an admin picks a real role.
 
 - Routes are protected by `PrivateRoute` wrapper with `allowedRoles` array
 - Menu items in `MenuContext.jsx` are filtered by role
@@ -78,6 +82,7 @@ Three roles with cascading permissions defined in `src/App.jsx` via `PrivateRout
 - **Comentários em toda movimentação:** `comentarMovimentacao()` (`src/services/cautelaService.js`) grava `comentarios[] {texto, autor_id, autor_nome, em, atraso?}` (`em` = `Timestamp.now()`, serverTimestamp não é aceito em array) + `ultimo_comentario` (o mais recente, com serverTimestamp); audit `cautela_comentario` (ou `cautela_justificativa` quando a cautela está atrasada). UI: `src/components/cautelas/Comentarios.jsx` (no drawer) e `ComentarioCelula` (nas listas). Leitura sempre por `comentariosDe(m)` (`src/utils/cautelaPrazo.js`), que também traz o legado `justificativas_atraso[]`. Pelas regras do Firestore só admin/admingeral/BensPatrimoniais gravam; o militar não vê nem escreve comentários.
 - **Prazo:** cautela open > 7 days (`PRAZO_CAUTELA_DIAS`) is `atrasada`; um comentário escrito com a cautela atrasada vale como justificativa (`justificativa_atraso`) por 5 dias (`VALIDADE_JUSTIFICATIVA_DIAS`), depois volta a `atrasada`. Rules in `situacaoPrazo` (`src/utils/cautelaPrazo.js`).
 - Home (admin/editor) shows `CautelasPendentesPanel` (sem assinatura + atrasadas). **Cautelas do próprio usuário** (assinar, sob responsabilidade, comprovantes) vêm de `src/hooks/useMinhasCautelas.js` em tempo real para TODOS os papéis — nunca voltar a `getDocs` de uma vez só: era o motivo de a cautela nova não aparecer para assinar. A Home só diz "tudo em dia" depois de resposta do servidor.
+- **Gravação única:** cautela, saída, reparo e devolução gravam estoque + movimentação (e, na saída para viatura, `viatura_materiais` + `viaturas`) num `writeBatch` só — ou entra tudo, ou nada. Não voltar a `updateDoc` + `addDoc` em sequência. O que depende da gravação (`aoAlterarInoperancia`, `aposRetornoDeReparo`, audit) roda depois do `commit`.
 - Devolução and retorno de reparo record `devolvido_por` / `devolvido_por_nome` (used by the Histórico; older docs don't have it and show "Não registrado").
 - Histórico de movimentações derives "who did what" events from `movimentacoes` in `src/utils/historicoMovimentacoes.js` (registro by `sender`, devolução by `devolvido_por`, mudança de tipo by `transferred_by`, comentários by `autor_id`).
 
@@ -86,6 +91,9 @@ Three roles with cascading permissions defined in `src/App.jsx` via `PrivateRout
 
 ### Carga (cheio / vazio) — extintores e cilindros
 Separado da inoperância: um extintor vazio está íntegro, só aguarda recarga. Campos no material: `controla_carga` (bool; se ausente é inferido pelo nome em `src/utils/carga.js`) e `qtd_vazios` (unidades do `estoque_atual` que estão vazias; cheios = disponível − vazios). Registro rápido pelo `CargaBadge` na tabela de Material (`CargaDialog`, audit `material_carga`) ou no MaterialDialog; card "vazios/cheios" e filtros "Com vazios (recarga)" / "Com controle de carga" na tela de Material; a cautela avisa (sem bloquear) quando a quantidade passa dos cheios. Vazio NUNCA vira reparo/inoperante automaticamente.
+
+### Cadastros de militares (duplicados, cautela sem dono)
+`src/services/cadastroService.js`. Um RG = um cadastro: criar (ou trocar o RG para o de outro) é barrado na tela (`cadastroComMesmoRg`, compara só os dígitos) e em `createUserAccount`. A tela de Usuários mostra "Para conferir" (RG repetido / Usuário repetido / Papel antigo, só quando há algum) com os repetidos lado a lado. `PassarCadastroDialog` + `passarMovimentacoes()` passam TODAS as movimentações de um cadastro para outro (troca só `user`, `user_name`, `user_rg`, `telefone_responsavel`; guarda `cadastro_anterior*` e `cadastro_trocado_*`; audit `cadastro_movimentacoes_passadas`; estoque, status, datas e assinatura não mudam). Cadastro com cautela em aberto não pode ser excluído (tela + `deleteUserAccount`): primeiro passar ou devolver. Em Pesquisa > Cautelas, cautela em aberto de cadastro que não existe mais aparece como "cadastro apagado" (filtro próprio, ação "Passar para outro cadastro"); só é marcada depois de conferir no servidor (`cadastrosApagados`), nunca pela lista em cache. No login, `verifyLogin` escolhe entre cadastros com a mesma chave pelo que tem a senha informada (`functions/cadastros.js`, função pura).
 
 ### Passwords
 Strong-password policy (`src/utils/senha.js`, mirrored in `functions/index.js`): letters + numbers, min 8 chars. `verifyLogin` forces a change (`mustChangePassword` + `motivoTroca: 'reset' | 'fraca'`) when the stored password is weak or was reset. New users are always created with `123456`; the initial `ChangePasswordDialog` (forced) picks the real one. Never write a password into `audit_logs`.
@@ -98,7 +106,7 @@ A location allocation is the material's *home* inside the DEMOP: units that are 
 
 Stock totals: `getTotalUnidades()` (`src/utils/materialStatus.js`) never returns less than `estoque_atual + estoque_viatura` (legacy docs had a stale `estoque_total`); writers (MaterialDialog, Movimentacoes, guardar em local) use it as the base so documents self-heal. Storing more units than are "sem local" is allowed: `guardarNoLocal()` raises `estoque_total`/`estoque_atual` by the difference. This is a plain quantity edit (audit log only) and must NOT create a `movimentacoes` record. Quantity inputs in dialogs use `src/components/QuantidadeField.jsx` (allows clearing while typing, clamps on blur).
 
-**Guardar em um local** (`MaterialLocalDialog`, `LocalConteudoDialog`): as unidades sem local saem primeiro; quando a quantidade passa disso, a tela pergunta de onde saem (`planejarGuarda` + `resolverOrigem` + `OrigemUnidades`): de outro local (`guardarNoLocal({ origemLocal })` → é uma mudança de lugar, o estoque NÃO muda) ou "unidades novas" (`permitirEntrada: true` → sobe o estoque). O estoque nunca sobe sozinho. O local é escolhido em dois toques com `src/components/locais/EscolherLocal.jsx` (tipo → número). No `MaterialLocalDialog`, guardar/mover fecha a janela e a tela mostra a confirmação (`onGuardado(mensagem)`). Locais com quantidade se escrevem como frase — `descreverNoLocal()`: "3 na Prateleira 02" (nunca mais "Prat. 02 ×3").
+**Guardar em um local** (`MaterialLocalDialog`, `LocalConteudoDialog`): as unidades sem local saem primeiro; quando a quantidade passa disso, a tela pergunta de onde saem (`planejarGuarda` + `resolverOrigem` + `OrigemUnidades`): de outro local (`guardarNoLocal({ origemLocal })` → é uma mudança de lugar, o estoque NÃO muda) ou "unidades novas" (`permitirEntrada: true` → sobe o estoque). O estoque nunca sobe sozinho. O local é escolhido em dois toques com `src/components/locais/EscolherLocal.jsx` (tipo → número) em todo lugar: guardar, mover (inclusive "Mover para" do `LocalConteudoDialog`) e o filtro "Local no DEMOP" da tela de Material (`FiltroLocal.jsx`, que acrescenta Todos / Sem local / Com local e o azulejo "Qualquer" do tipo). No `MaterialLocalDialog`, guardar/mover fecha a janela e a tela mostra a confirmação (`onGuardado(mensagem)`). Locais com quantidade se escrevem como frase — `descreverNoLocal()`: "3 na Prateleira 02" (nunca mais "Prat. 02 ×3").
 
 **Conferência:** `src/services/conferenciaService.js`. Conferir um material na tela de Material (Modo Conferência ou salvar no MaterialDialog) grava `ultima_conferencia` / `conferido_por` / `conferido_por_id` no cadastro E nas linhas dele em `viatura_materiais` (status `alocado`). A conferência da viatura inteira (`viaturas.ultima_conferencia`, pelo ConferenciaViaturaDialog) não é alterada por isso. `src/components/material/ConferenciaInfo.jsx` mostra data, há quanto tempo e quem (no celular fica embaixo da descrição).
 
@@ -142,7 +150,7 @@ Each screen lives in `src/screens/[Name]/` and follows a consistent pattern:
 - Border radius: 12px default
 - Font: Inter/Roboto stack
 - Buttons have hover lift animations
-- **Área segura do celular (PWA / app):** o tema reserva `env(safe-area-inset-*)` no `MuiDialog` (container), nas gavetas laterais e nos avisos (`MuiSnackbar`), e `paperFullScreen` ocupa a área útil inteira no celular. Nenhuma janela pode entrar embaixo da barra de status: não pôr `position: fixed; top: 0` nem `100vh` em janelas sem somar a área segura. Scripts conferem isso com o CDP `Emulation.setSafeAreaInsetsOverride`.
+- **Área segura do celular (PWA / app):** o tema reserva `env(safe-area-inset-*)` no `MuiDialog` (container), nas gavetas laterais e nos avisos (`MuiSnackbar`), e `paperFullScreen` ocupa a área útil inteira no celular. Nenhuma janela pode entrar embaixo da barra de status: não pôr `position: fixed; top: 0` nem `100vh` em janelas sem somar a área segura. Scripts conferem isso com o CDP `Emulation.setSafeAreaInsetsOverride`. Atrás da barra de status há sempre uma faixa azul-marinho (`body::before` em `src/App.css`, altura = `env(safe-area-inset-top)`), porque o iPhone escreve relógio e bateria em branco e o topo do app é branco no modo claro.
 
 ## Environment Variables
 

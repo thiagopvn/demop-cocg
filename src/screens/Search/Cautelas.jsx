@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Box, Typography, IconButton, Tooltip, Menu, MenuItem, ListItemIcon, ListItemText, Divider, Button } from '@mui/material';
+import { Box, Typography, IconButton, Tooltip, Menu, MenuItem, ListItemIcon, ListItemText, Divider, Button, Snackbar, Alert } from '@mui/material';
 import {
     DrawOutlined, MoreVert, ForumOutlined, VisibilityOutlined, ChatBubbleOutline, WhatsApp, TransferWithinAStation,
     DeleteForever, FileDownloadOutlined, PictureAsPdfOutlined, GridOnOutlined, Refresh, PersonOutline, Inventory2Outlined,
@@ -23,13 +23,16 @@ import MovDetalhesDrawer from '../../components/pesquisa/MovDetalhesDrawer';
 import ExcluirMovDialog from '../../components/pesquisa/ExcluirMovDialog';
 import { PrazoChip, ComentarioCelula } from '../../components/cautelas/PrazoCautela';
 import TransferTypeDialog from '../../dialogs/TransferTypeDialog';
+import PassarCadastroDialog from '../../dialogs/PassarCadastroDialog';
+import { useUsuariosPesquisa } from '../../hooks/useListasPesquisa';
+import { cadastrosApagados, cadastrosSemAcesso } from '../../services/cadastroService';
 import ExportMovimentacoesPdfDialog from '../../dialogs/ExportMovimentacoesPdfDialog';
 
 const ENCERRADAS = ['devolvido', 'transferido', 'devolvidaDeReparo'];
-const DAS_ABERTAS = ['sem_assinatura', 'atrasadas', 'justificadas'];
+const DAS_ABERTAS = ['sem_assinatura', 'atrasadas', 'justificadas', 'sem_cadastro'];
 const ARQUIVO = {
     abertas: 'cautelas_em_aberto', sem_assinatura: 'cautelas_sem_assinatura', atrasadas: 'cautelas_atrasadas',
-    justificadas: 'cautelas_justificadas', devolvidas: 'cautelas_devolvidas', todas: 'cautelas_todas',
+    justificadas: 'cautelas_justificadas', devolvidas: 'cautelas_devolvidas', todas: 'cautelas_todas', sem_cadastro: 'cautelas_sem_cadastro',
 };
 
 const textoBusca = (m) => normalizar([
@@ -66,6 +69,11 @@ export default function Cautelas() {
     const [aberto, setAberto] = useState(null); // { id, mov, comentar }
     const [excluindo, setExcluindo] = useState(null);
     const [transferindo, setTransferindo] = useState(null);
+    const [passando, setPassando] = useState(null); // cautela de cadastro apagado sendo passada para outro
+    const [aviso, setAviso] = useState(null);
+    const { itens: usuarios, loading: carregandoUsuarios } = useUsuariosPesquisa();
+    const [apagados, setApagados] = useState(() => new Set()); // ids de militar que não têm mais cadastro
+    const [semAcesso, setSemAcesso] = useState(() => new Set()); // ids que nunca abriram o app
     const [pdfAberto, setPdfAberto] = useState(false);
     const [menu, setMenu] = useState(null); // { anchor, mov }
     const [menuExportar, setMenuExportar] = useState(null);
@@ -73,6 +81,30 @@ export default function Cautelas() {
     const role = currentUser.role;
     const isAdminGeral = role === 'admingeral';
     const podeEditarObs = role === 'admin' || role === 'admingeral';
+    const podePassar = role === 'admin' || role === 'admingeral' || role === 'BensPatrimoniais';
+
+    // Cautela em aberto de quem não tem mais cadastro: a lista de militares fica em cache, então cada
+    // suspeito é conferido no servidor antes de aparecer como "cadastro apagado".
+    const suspeitos = useMemo(() => {
+        if (carregandoUsuarios || usuarios.length === 0) return '';
+        const conhecidos = new Set(usuarios.map((u) => u.id));
+        return [...new Set(abertas.map((m) => m.user).filter((id) => id && !conhecidos.has(id)))].sort().join(',');
+    }, [abertas, usuarios, carregandoUsuarios]);
+    useEffect(() => {
+        let ativo = true;
+        if (!suspeitos) { setApagados((s) => (s.size ? new Set() : s)); return undefined; }
+        cadastrosApagados(suspeitos.split(',')).then((ids) => { if (ativo) setApagados(ids); }).catch((e) => console.error('Cadastros apagados:', e));
+        return () => { ativo = false; };
+    }, [suspeitos]);
+
+    // Sem assinatura: quem nunca abriu o app não tem como ter visto a cautela
+    const semAssinar = useMemo(() => [...new Set(abertas.filter((m) => !m.signed && m.user).map((m) => m.user))].sort().join(','), [abertas]);
+    useEffect(() => {
+        let ativo = true;
+        if (!semAssinar) { setSemAcesso((s) => (s.size ? new Set() : s)); return undefined; }
+        cadastrosSemAcesso(semAssinar.split(',')).then((ids) => { if (ativo) setSemAcesso(ids); }).catch((e) => console.error('Acesso ao app:', e));
+        return () => { ativo = false; };
+    }, [semAssinar]);
 
     const mudarVisao = (v) => {
         const p = new URLSearchParams(params);
@@ -103,15 +135,16 @@ export default function Cautelas() {
     }, [soAbertas, historico, carregandoHist, carregarHistorico]);
 
     const contagens = useMemo(() => {
-        const c = { abertas: abertas.length, sem_assinatura: 0, atrasadas: 0, justificadas: 0 };
+        const c = { abertas: abertas.length, sem_assinatura: 0, atrasadas: 0, justificadas: 0, sem_cadastro: 0 };
         for (const m of abertas) {
             if (!m.signed) c.sem_assinatura++;
+            if (apagados.has(m.user)) c.sem_cadastro++;
             const s = situacaoPrazo(m, agora).codigo;
             if (s === 'atrasada') c.atrasadas++;
             else if (s === 'justificada') c.justificadas++;
         }
         return c;
-    }, [abertas, agora]);
+    }, [abertas, agora, apagados]);
 
     const encerradas = useMemo(() => (historico || []).filter((m) => ENCERRADAS.includes(m.status)), [historico]);
 
@@ -126,6 +159,7 @@ export default function Cautelas() {
         } else {
             base = abertas.filter((m) => {
                 if (visao === 'sem_assinatura') return !m.signed;
+                if (visao === 'sem_cadastro') return apagados.has(m.user);
                 if (visao === 'atrasadas') return situacaoPrazo(m, agora).codigo === 'atrasada';
                 if (visao === 'justificadas') return situacaoPrazo(m, agora).codigo === 'justificada';
                 return true;
@@ -139,7 +173,7 @@ export default function Cautelas() {
         const antigasPrimeiro = visao === 'atrasadas' || visao === 'justificadas';
         const quando = (m) => ts(visao === 'devolvidas' ? (m.returned_date || m.date) : m.date);
         return [...base].sort((a, b) => (antigasPrimeiro ? quando(a) - quando(b) : quando(b) - quando(a)));
-    }, [visao, abertas, encerradas, historico, buscaDeb, agora]);
+    }, [visao, abertas, encerradas, historico, buscaDeb, agora, apagados]);
 
     const carregando = soAbertas ? carregandoAbertas : (carregandoHist || historico === null || (visao === 'todas' && carregandoAbertas));
     const erro = soAbertas ? Boolean(erroAbertas) : erroHist;
@@ -169,7 +203,7 @@ export default function Cautelas() {
         const subtipo = m.signed ? 'devolucao' : 'assinatura';
         return (
             <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }} onClick={(e) => e.stopPropagation()}>
-                {m.status === 'cautelado' && m.user && (
+                {m.status === 'cautelado' && m.user && !apagados.has(m.user) && (
                     <Tooltip title={subtipo === 'assinatura' ? 'Cobrar a assinatura pelo chat' : 'Cobrar a devolução pelo chat'}>
                         <IconButton size="small" onClick={() => navigate(linkCobranca(m, subtipo))} aria-label={subtipo === 'assinatura' ? 'Cobrar a assinatura pelo chat' : 'Cobrar a devolução pelo chat'}>
                             <ForumOutlined fontSize="small" />
@@ -199,7 +233,10 @@ export default function Cautelas() {
             <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5 }}>
                 <Box sx={{ minWidth: 0 }}>
                     <Typography variant="body2" sx={clamp(2)}>{m.user_name || '—'}</Typography>
-                    {m.user_rg && <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>RG {m.user_rg}</Typography>}
+                    {m.user_rg && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontVariantNumeric: 'tabular-nums' }}>RG {m.user_rg}</Typography>}
+                    {m.status === 'cautelado' && apagados.has(m.user) && (
+                        <Typography variant="caption" sx={{ display: 'block', color: 'error.main', fontWeight: 700 }}>cadastro apagado</Typography>
+                    )}
                 </Box>
                 <BotaoWhatsApp telefone={m.telefone_responsavel} />
             </Box>
@@ -217,7 +254,17 @@ export default function Cautelas() {
             </Box>
         ),
     };
-    const colAssinatura = { key: 'assinatura', label: 'Assinatura', minWidth: 120, render: (m) => <AssinaturaRotulo signed={m.signed} /> };
+    const colAssinatura = {
+        key: 'assinatura', label: 'Assinatura', minWidth: 120,
+        render: (m) => (
+            <Box>
+                <AssinaturaRotulo signed={m.signed} />
+                {!m.signed && m.status === 'cautelado' && !apagados.has(m.user) && semAcesso.has(m.user) && (
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>nunca abriu o app</Typography>
+                )}
+            </Box>
+        ),
+    };
     const colComentarios = {
         key: 'comentarios', label: 'Comentários', minWidth: 240, width: 340,
         render: (m) => <ComentarioCelula mov={m} agora={agora} onComentar={comentar} />,
@@ -267,6 +314,12 @@ export default function Cautelas() {
                 <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>{fmtData(m.date)}</Typography>
                 {m.status === 'cautelado' ? <PrazoChip mov={m} agora={agora} /> : <StatusRotulo mov={m} sx={{ fontSize: '0.75rem' }} />}
                 {m.status === 'cautelado' && !m.signed && <AssinaturaRotulo signed={false} />}
+                {m.status === 'cautelado' && apagados.has(m.user) && (
+                    <Typography variant="caption" sx={{ color: 'error.main', fontWeight: 700 }}>cadastro apagado</Typography>
+                )}
+                {m.status === 'cautelado' && !m.signed && !apagados.has(m.user) && semAcesso.has(m.user) && (
+                    <Typography variant="caption" color="text.secondary">nunca abriu o app</Typography>
+                )}
             </Box>
             {m.status !== 'cautelado' && m.returned_date && (
                 <Typography variant="caption" color="text.secondary">Encerrada em {fmtData(m.returned_date)}{m.devolvido_por_nome ? ` · recebida por ${m.devolvido_por_nome}` : ''}</Typography>
@@ -283,12 +336,14 @@ export default function Cautelas() {
         { valor: 'sem_assinatura', label: 'Sem assinatura', contagem: carregandoAbertas ? undefined : contagens.sem_assinatura, cor: 'error' },
         { valor: 'atrasadas', label: 'Atrasadas', contagem: carregandoAbertas ? undefined : contagens.atrasadas, cor: 'error' },
         { valor: 'justificadas', label: 'Justificadas', contagem: carregandoAbertas ? undefined : contagens.justificadas },
+        ...(contagens.sem_cadastro > 0 || visao === 'sem_cadastro' ? [{ valor: 'sem_cadastro', label: 'Cadastro apagado', contagem: contagens.sem_cadastro, cor: 'error' }] : []),
         { valor: 'devolvidas', label: 'Devolvidas', contagem: historico ? encerradas.length : undefined },
         { valor: 'todas', label: 'Todas' },
     ];
 
     const explicacao = {
-        sem_assinatura: 'O militar ainda não assinou no app. A cautela aparece para ele na tela inicial; cobre pelo chat se precisar.',
+        sem_assinatura: 'O militar ainda não assinou no app. A cautela aparece para ele na tela inicial; cobre pelo chat se precisar. Quem nunca abriu o app precisa ser avisado por fora (WhatsApp).',
+        sem_cadastro: 'O cadastro do militar foi apagado e a cautela ficou sem dono: ninguém consegue assinar nem é cobrado. Em "Mais ações", passe para o cadastro certo ou registre a devolução.',
         atrasadas: `Passaram de ${PRAZO_CAUTELA_DIAS} dias sem justificativa válida. Cobre a devolução ou comente o motivo: o comentário vale como justificativa por ${VALIDADE_JUSTIFICATIVA_DIAS} dias.`,
         justificadas: `Passaram de ${PRAZO_CAUTELA_DIAS} dias, mas têm justificativa recente. Ela vale ${VALIDADE_JUSTIFICATIVA_DIAS} dias; sem novo comentário, a cautela volta para “Atrasadas”.`,
     }[visao];
@@ -339,16 +394,19 @@ export default function Cautelas() {
                 {m?.user && <MenuItem onClick={acao((x) => navigate(`/search/militar?id=${x.user}`))}><ListItemIcon><PersonOutline fontSize="small" /></ListItemIcon><ListItemText>Tudo deste militar</ListItemText></MenuItem>}
                 {m?.material && <MenuItem onClick={acao((x) => navigate(`/search/material?id=${x.material}`))}><ListItemIcon><Inventory2Outlined fontSize="small" /></ListItemIcon><ListItemText>Tudo deste material</ListItemText></MenuItem>}
                 {m?.status === 'cautelado' && m.user && <Divider />}
-                {m?.status === 'cautelado' && m.user && !m.signed && (
+                {m?.status === 'cautelado' && m.user && !apagados.has(m.user) && !m.signed && (
                     <MenuItem onClick={acao((x) => navigate(linkCobranca(x, 'assinatura')))}><ListItemIcon><DrawOutlined fontSize="small" /></ListItemIcon><ListItemText>Cobrar a assinatura (chat)</ListItemText></MenuItem>
                 )}
-                {m?.status === 'cautelado' && m.user && (
+                {m?.status === 'cautelado' && m.user && !apagados.has(m.user) && (
                     <MenuItem onClick={acao((x) => navigate(linkCobranca(x, 'devolucao')))}><ListItemIcon><ForumOutlined fontSize="small" /></ListItemIcon><ListItemText>Cobrar a devolução (chat)</ListItemText></MenuItem>
                 )}
                 {cobrancaWpp && (
                     <MenuItem component="a" href={cobrancaWpp} target="_blank" rel="noopener noreferrer" onClick={fecharMenu}>
                         <ListItemIcon><WhatsApp fontSize="small" sx={{ color: '#25D366' }} /></ListItemIcon><ListItemText>Cobrar pelo WhatsApp</ListItemText>
                     </MenuItem>
+                )}
+                {podePassar && m?.user && apagados.has(m.user) && (
+                    <MenuItem onClick={acao(setPassando)}><ListItemIcon><PersonOutline fontSize="small" /></ListItemIcon><ListItemText>Passar para outro cadastro</ListItemText></MenuItem>
                 )}
                 {isAdminGeral && <Divider />}
                 {isAdminGeral && m?.status === 'cautelado' && (
@@ -400,6 +458,18 @@ export default function Cautelas() {
             />
 
             <ExportMovimentacoesPdfDialog open={pdfAberto} onClose={() => setPdfAberto(false)} searchTerm={busca} />
+
+            <PassarCadastroDialog
+                open={Boolean(passando)}
+                onClose={() => setPassando(null)}
+                origem={passando ? { id: passando.user, nome: passando.user_name, rg: passando.user_rg } : null}
+                usuarios={usuarios}
+                autor={{ userId: currentUser.userId, userName: currentUser.fullName || currentUser.username }}
+                onFeito={({ mensagem }) => { setAviso(mensagem); setAberto(null); if (historico !== null) carregarHistorico(); }}
+            />
+            <Snackbar open={Boolean(aviso)} autoHideDuration={7000} onClose={() => setAviso(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}>
+                <Alert severity="success" variant="filled" onClose={() => setAviso(null)}>{aviso}</Alert>
+            </Snackbar>
         </Box>
     );
 }

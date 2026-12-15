@@ -36,6 +36,7 @@ import {
 import {
     getTipoInfo,
     resumirLocalizacao,
+    extrairTipos,
     guardarNoLocal,
     planejarGuarda,
     resolverOrigem,
@@ -45,6 +46,7 @@ import {
     moverEntreLocais,
 } from '../services/localizacaoService';
 import OrigemUnidades from '../components/locais/OrigemUnidades';
+import EscolherLocal from '../components/locais/EscolherLocal';
 import { TipoLocalIcon } from '../components/locais/LocalChip';
 import QuantidadeField from '../components/QuantidadeField';
 import { descreverInoperanciaPeloLocal } from '../services/inoperanciaService';
@@ -141,6 +143,7 @@ export default function LocalConteudoDialog({
     const somaAoEstoque = falta > 0 && origemEfetiva === ORIGEM_NOVAS;
     const totalAtualNovo = novoMaterial ? novoMaterial.resumo.unidadesDemop + novoMaterial.resumo.emViatura : 0;
 
+    const tiposLocais = useMemo(() => extrairTipos(locais), [locais]);
     const user = { userId: loggedUserId, userName: loggedUserName };
     const executar = async (fn, sucesso) => {
         setBusy(true);
@@ -285,21 +288,28 @@ export default function LocalConteudoDialog({
                                     </Box>
                                     <Collapse in={movendo}>
                                         <Divider />
-                                        <Box sx={{ p: 1.5, display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', bgcolor: alpha(theme.palette.primary.main, 0.03) }}>
-                                            <Autocomplete
-                                                size="small"
-                                                options={locais.filter(l => l.id !== local.id)}
-                                                groupBy={(o) => o.tipo_label || o.tipo}
-                                                getOptionLabel={(o) => o.nome || ''}
-                                                isOptionEqualToValue={(a, b) => a.id === b.id}
-                                                value={moverPara}
-                                                onChange={(_, v) => setMoverPara(v)}
-                                                renderInput={(params) => <TextField {...params} label="Mover para" />}
-                                                sx={{ flex: 1, minWidth: 180 }}
-                                            />
-                                            <QuantidadeField value={moverQtd} onChange={setMoverQtd} min={1} max={qtd} width={128} disabled={busy} helper={`de ${qtd}`} />
-                                            <Button size="small" variant="contained" onClick={handleMover} disabled={busy || !moverPara || !(Number(moverQtd) > 0)} sx={{ textTransform: 'none', borderRadius: 2, fontWeight: 600 }}>Mover</Button>
-                                            <Button size="small" onClick={() => setMoverDe(null)} sx={{ textTransform: 'none' }}>Cancelar</Button>
+                                        <Box sx={{ p: 1.5, bgcolor: alpha(theme.palette.primary.main, 0.03) }}>
+                                            <Typography variant="body2" sx={{ fontWeight: 700, mb: 1 }}>Mover para</Typography>
+                                            {/* Mesmo seletor em dois toques (tipo e número) usado para guardar material */}
+                                            {movendo && (
+                                                <EscolherLocal
+                                                    locais={locais}
+                                                    tipos={tiposLocais}
+                                                    valor={moverPara}
+                                                    onChange={setMoverPara}
+                                                    quantidades={new Map((alocacoesPorMaterial?.get(linha.material.id) || []).map(a => [a.local_id, Number(a.quantidade) || 0]))}
+                                                    excluirId={local.id}
+                                                    disabled={busy}
+                                                    rotulo="Destino"
+                                                />
+                                            )}
+                                            <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', mt: 1.5 }}>
+                                                <QuantidadeField value={moverQtd} onChange={setMoverQtd} min={1} max={qtd} width={128} disabled={busy} helper={`de ${qtd}`} />
+                                                <Button size="small" variant="contained" onClick={handleMover} disabled={busy || !moverPara || !(Number(moverQtd) > 0)} sx={{ textTransform: 'none', borderRadius: 2, fontWeight: 600, minHeight: 40 }}>
+                                                    {moverPara ? `Mover para ${moverPara.nome}` : 'Escolha o destino'}
+                                                </Button>
+                                                <Button size="small" onClick={() => setMoverDe(null)} sx={{ textTransform: 'none', minHeight: 40 }}>Cancelar</Button>
+                                            </Box>
                                         </Box>
                                     </Collapse>
                                 </Box>
