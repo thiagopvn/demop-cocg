@@ -1,103 +1,88 @@
-import { Box, Button, Chip, IconButton, Tooltip, Typography, alpha, useTheme } from '@mui/material';
-import { AlarmOn, ErrorOutline, EditNote, HourglassBottom, CheckCircleOutline, NoteAddOutlined } from '@mui/icons-material';
+import { Box, Button, Chip, Tooltip, Typography } from '@mui/material';
 import {
-    PRAZO_CAUTELA_DIAS, VALIDADE_JUSTIFICATIVA_DIAS, fmtData, fmtDataHora, situacaoPrazo,
+    PRAZO_CAUTELA_DIAS, VALIDADE_JUSTIFICATIVA_DIAS, comentariosDe, fmtData, fmtDataHora, paraData, situacaoPrazo,
 } from '../../utils/cautelaPrazo';
+import { clamp } from '../pesquisa/PesquisaUi';
 
-/** Selo do prazo: "No prazo · 3 dias", "Atrasada · 12 dias", "Justificada · 2d". */
+const dias = (n) => `${n} ${n === 1 ? 'dia' : 'dias'}`;
+
+/**
+ * Há quanto tempo a cautela está em aberto. Dentro do prazo é texto simples;
+ * só o que pede atenção (atrasada / justificada) vira selo colorido.
+ */
 export function PrazoChip({ mov, agora, size = 'small', sx }) {
     const s = situacaoPrazo(mov, agora);
     if (s.codigo === 'encerrada') return null;
     if (s.codigo === 'no_prazo') {
         return (
             <Tooltip title={`Prazo de ${PRAZO_CAUTELA_DIAS} dias: vence em ${fmtData(s.venceEm)}`}>
-                <Chip size={size} variant="outlined" icon={<AlarmOn sx={{ fontSize: '1rem !important' }} />} label={`${s.dias} ${s.dias === 1 ? 'dia' : 'dias'}`} sx={{ fontWeight: 700, ...sx }} />
+                <Typography component="span" variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums', ...sx }}>
+                    {s.dias === 0 ? 'hoje' : `há ${dias(s.dias)}`}
+                </Typography>
             </Tooltip>
         );
     }
     if (s.codigo === 'justificada') {
         return (
-            <Tooltip title={`Justificada em ${fmtDataHora(s.justificadaEm)}. Volta a ficar atrasada em ${fmtData(s.validaAte)} se ninguém atualizar.`}>
-                <Chip size={size} color="warning" variant="outlined" icon={<HourglassBottom sx={{ fontSize: '1rem !important' }} />} label={`${s.dias} dias · justificada`} sx={{ fontWeight: 700, ...sx }} />
+            <Tooltip title={`Justificada em ${fmtDataHora(s.justificadaEm)}. Volta a ficar atrasada em ${fmtData(s.validaAte)} se ninguém comentar.`}>
+                <Chip size={size} color="warning" variant="outlined" label={`${dias(s.dias)} · justificada`} sx={{ fontWeight: 700, ...sx }} />
             </Tooltip>
         );
     }
     return (
-        <Tooltip title={s.justificativaVencida ? `A justificativa venceu em ${fmtData(s.validaAte)}. Atualize o motivo ou cobre a devolução.` : `Passou do prazo de ${PRAZO_CAUTELA_DIAS} dias em ${fmtData(s.venceEm)}. Registre o motivo ou cobre a devolução.`}>
-            <Chip size={size} color="error" icon={<ErrorOutline sx={{ fontSize: '1rem !important' }} />} label={`${s.dias} dias · atrasada`} sx={{ fontWeight: 700, ...sx }} />
+        <Tooltip title={s.justificativaVencida ? `A justificativa venceu em ${fmtData(s.validaAte)}. Comente de novo ou cobre a devolução.` : `Passou do prazo de ${PRAZO_CAUTELA_DIAS} dias em ${fmtData(s.venceEm)}. Comente o motivo ou cobre a devolução.`}>
+            <Chip size={size} color="error" label={`${dias(s.dias)} · atrasada`} sx={{ fontWeight: 700, ...sx }} />
         </Tooltip>
     );
 }
 
+const dataCurta = (v) => {
+    const d = paraData(v);
+    return d ? `${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : '';
+};
+
 /**
- * Coluna "Observação do atraso".
- * Até 7 dias não pede nada; depois mostra o motivo (com autor e data/hora) ou o botão para justificar.
+ * Coluna "Comentários" das listas: o último comentário (autor e hora), quantos há e o botão
+ * para comentar. Em cautela fora do prazo, diz se está justificada e até quando.
  */
-export function JustificativaCelula({ mov, agora, onJustificar, podeEditar = true, compacto = false }) {
-    const theme = useTheme();
+export function ComentarioCelula({ mov, agora, onComentar }) {
     const s = situacaoPrazo(mov, agora);
+    const lista = comentariosDe(mov);
+    const ultimo = lista[0];
+    const semJustificativa = s.codigo === 'atrasada';
 
-    if (s.codigo === 'encerrada') {
-        const j = mov?.justificativa_atraso;
-        if (!j?.texto) return <Typography variant="caption" color="text.disabled">—</Typography>;
-        return <Typography variant="caption" color="text.secondary" sx={{ display: 'block', whiteSpace: 'normal' }}>{j.texto}</Typography>;
-    }
+    // O atraso em si já aparece no selo do prazo; aqui só o que o selo não diz
+    const tom = (cor) => (t) => t.palette[cor][t.palette.mode === 'dark' ? 'light' : 'dark'];
+    let prazo = null;
+    if (s.codigo === 'justificada') prazo = { cor: tom('warning'), texto: `Justificada até ${fmtData(s.validaAte)}` };
+    else if (semJustificativa && s.justificativaVencida) prazo = { cor: tom('error'), texto: 'A justificativa venceu' };
 
-    if (s.codigo === 'no_prazo') {
-        return (
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, color: 'text.secondary' }}>
-                <CheckCircleOutline sx={{ fontSize: 16, color: 'success.main' }} />
-                <Typography variant="caption">
-                    Dentro do prazo{s.diasRestantes > 0 ? ` · faltam ${s.diasRestantes} ${s.diasRestantes === 1 ? 'dia' : 'dias'}` : ' · vence hoje'}
-                </Typography>
-            </Box>
-        );
-    }
-
-    const parar = (e) => e.stopPropagation();
-    const j = s.justificativa;
-    const vencida = s.codigo === 'atrasada' && s.justificativaVencida;
-    const cor = s.codigo === 'justificada' ? theme.palette.warning.main : theme.palette.error.main;
-
-    if (!j) {
-        return (
-            <Box onClick={parar} sx={{ display: 'flex', flexDirection: compacto ? 'row' : 'column', alignItems: compacto ? 'center' : 'flex-start', gap: 0.75, flexWrap: 'wrap' }}>
-                <Typography variant="caption" sx={{ color: 'error.main', fontWeight: 700 }}>
-                    Sem justificativa · {s.diasAtraso} {s.diasAtraso === 1 ? 'dia' : 'dias'} além do prazo
-                </Typography>
-                {podeEditar && onJustificar && (
-                    <Button size="small" variant="contained" color="error" disableElevation startIcon={<NoteAddOutlined />} onClick={() => onJustificar(mov)} sx={{ borderRadius: 2, textTransform: 'none', fontWeight: 700, py: 0.25 }}>
-                        Justificar
+    return (
+        <Box onClick={(e) => e.stopPropagation()} sx={{ minWidth: 0, cursor: 'default' }}>
+            {ultimo && (
+                <>
+                    <Typography variant="body2" sx={{ fontSize: '0.8125rem', lineHeight: 1.4, ...clamp(2) }}>{ultimo.texto}</Typography>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.4, fontVariantNumeric: 'tabular-nums' }}>
+                        {ultimo.autor_nome || 'Militar'} · {dataCurta(ultimo.em)}{lista.length > 1 ? ` · mais ${lista.length - 1}` : ''}
+                    </Typography>
+                </>
+            )}
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                {prazo && <Typography variant="caption" sx={{ color: prazo.cor, fontWeight: 700 }}>{prazo.texto}</Typography>}
+                {onComentar && (
+                    <Button
+                        size="small"
+                        color={semJustificativa ? 'error' : 'primary'}
+                        variant={semJustificativa ? 'outlined' : 'text'}
+                        onClick={() => onComentar(mov)}
+                        sx={{ textTransform: 'none', fontWeight: 700, minWidth: 0, py: 0, px: semJustificativa ? 1 : 0.5, ml: semJustificativa ? 0 : -0.5 }}
+                    >
+                        {semJustificativa ? 'Justificar' : 'Comentar'}
                     </Button>
                 )}
             </Box>
-        );
-    }
-
-    return (
-        <Box onClick={parar} sx={{ display: 'flex', gap: 0.75, alignItems: 'flex-start', p: 1, borderRadius: 2, bgcolor: alpha(cor, theme.palette.mode === 'dark' ? 0.12 : 0.06), borderLeft: `3px solid ${cor}`, minWidth: 0 }}>
-            <Box sx={{ minWidth: 0, flex: 1 }}>
-                <Typography variant="body2" sx={{ fontSize: '0.8rem', lineHeight: 1.35, whiteSpace: 'normal', wordBreak: 'break-word', color: vencida ? 'text.secondary' : 'text.primary', fontStyle: vencida ? 'italic' : 'normal' }}>
-                    {j.texto}
-                </Typography>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25, lineHeight: 1.3 }}>
-                    {j.autor_nome || 'Militar'} · {fmtDataHora(s.justificadaEm)}
-                </Typography>
-                <Typography variant="caption" sx={{ display: 'block', fontWeight: 700, color: vencida ? 'error.main' : 'warning.dark', lineHeight: 1.3 }}>
-                    {vencida
-                        ? `Venceu ${s.vencidaHa === 0 ? 'hoje' : `há ${s.vencidaHa} ${s.vencidaHa === 1 ? 'dia' : 'dias'}`} · atualize`
-                        : `Vale até ${fmtData(s.validaAte)} (${s.diasParaVencer} ${s.diasParaVencer === 1 ? 'dia' : 'dias'})`}
-                </Typography>
-            </Box>
-            {podeEditar && onJustificar && (
-                <Tooltip title={vencida ? 'Atualizar o motivo' : 'Atualizar / ver histórico'}>
-                    <IconButton size="small" onClick={() => onJustificar(mov)} sx={{ color: vencida ? 'error.main' : 'warning.dark', mt: -0.25 }} aria-label="Atualizar justificativa">
-                        <EditNote fontSize="small" />
-                    </IconButton>
-                </Tooltip>
-            )}
         </Box>
     );
 }
 
-export const REGRA_PRAZO_TEXTO = `Cautela em aberto há mais de ${PRAZO_CAUTELA_DIAS} dias entra na cobrança. Registre o motivo para justificar: ele vale ${VALIDADE_JUSTIFICATIVA_DIAS} dias e depois precisa ser atualizado.`;
+export const REGRA_PRAZO_TEXTO = `Cautela em aberto há mais de ${PRAZO_CAUTELA_DIAS} dias entra na cobrança. Um comentário escrito depois disso vale como justificativa por ${VALIDADE_JUSTIFICATIVA_DIAS} dias.`;

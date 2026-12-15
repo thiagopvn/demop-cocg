@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-    Box, Paper, Typography, Button, ToggleButtonGroup, ToggleButton, Autocomplete, TextField, Chip, ButtonBase, Skeleton,
-    Alert, alpha, useTheme,
+    Box, Paper, Typography, Button, ToggleButtonGroup, ToggleButton, Autocomplete, TextField, ButtonBase, Skeleton,
+    Alert,
 } from '@mui/material';
 import {
-    ManageHistoryOutlined, FileDownloadOutlined, AssignmentOutlined, AssignmentReturnOutlined, MoveToInboxOutlined,
+    FileDownloadOutlined, AssignmentOutlined, AssignmentReturnOutlined, MoveToInboxOutlined,
     OutboxOutlined, BuildOutlined, SwapHorizOutlined, NoteAltOutlined, CompareArrowsOutlined, ExpandMore, PersonOutline,
 } from '@mui/icons-material';
 import { collection, getDocs, limit, orderBy, query, startAfter, Timestamp, where } from 'firebase/firestore';
@@ -15,7 +15,7 @@ import { useDebounce } from '../../hooks/useDebounce';
 import { ACOES, GRUPOS, chaveAutor, eventosDaMovimentacao } from '../../utils/historicoMovimentacoes';
 import { fmtDataHora } from '../../utils/cautelaPrazo';
 import { normalizar } from '../../components/dashboard/painelUtils';
-import { PageHeader, CampoBusca, FiltroPilulas, StatusChip, EstadoVazio } from '../../components/pesquisa/PesquisaUi';
+import { CampoBusca, FiltroPilulas, StatusRotulo, EstadoVazio } from '../../components/pesquisa/PesquisaUi';
 import MovDetalhesDrawer from '../../components/pesquisa/MovDetalhesDrawer';
 import UserAvatar, { ROLE_LABELS } from '../../components/UserAvatar';
 
@@ -34,7 +34,6 @@ const ICONE_GRUPO = {
     cautela: AssignmentOutlined, devolucao: AssignmentReturnOutlined, entrada: MoveToInboxOutlined, saida: OutboxOutlined,
     reparo: BuildOutlined, troca: SwapHorizOutlined, justificativa: NoteAltOutlined, outros: CompareArrowsOutlined,
 };
-const COR_GRUPO = { cautela: 'primary', devolucao: 'success', entrada: 'info', saida: 'secondary', reparo: 'warning', troca: 'secondary', justificativa: 'warning', outros: 'primary' };
 
 /** Junta os documentos das consultas num Map por id (atual = null recomeça do zero). */
 const mesclar = (atual, snaps) => {
@@ -56,7 +55,6 @@ function rotuloDia(d) {
 }
 
 export default function HistoricoMovimentacoes() {
-    const theme = useTheme();
     const { itens: usuarios } = useUsuariosPesquisa();
 
     const [periodo, setPeriodo] = useState('30');
@@ -90,6 +88,7 @@ export default function HistoricoMovimentacoes() {
                     getDocs(query(col, where('devolvido_por', '==', autorSel.id))),
                     getDocs(query(col, where('transferred_by', '==', autorSel.id))),
                     getDocs(query(col, where('justificativa_atraso.autor_id', '==', autorSel.id))),
+                    getDocs(query(col, where('ultimo_comentario.autor_id', '==', autorSel.id))),
                 ]);
                 if (minha !== geracao.current) return;
                 setDocs(() => mesclar(null, snaps));
@@ -105,6 +104,7 @@ export default function HistoricoMovimentacoes() {
                     query(col, where('returned_date', '>=', Timestamp.fromDate(ini)), orderBy('returned_date', 'desc'), limit(PAGINA)),
                     query(col, where('transferred_at', '>=', Timestamp.fromDate(ini)), orderBy('transferred_at', 'desc'), limit(PAGINA)),
                     query(col, where('justificativa_atraso.em', '>=', Timestamp.fromDate(ini)), orderBy('justificativa_atraso.em', 'desc'), limit(PAGINA)),
+                    query(col, where('ultimo_comentario.em', '>=', Timestamp.fromDate(ini)), orderBy('ultimo_comentario.em', 'desc'), limit(PAGINA)),
                 ] : [];
                 const resultados = await Promise.allSettled([getDocs(principal), ...extras.map((q) => getDocs(q))]);
                 if (minha !== geracao.current) return;
@@ -219,7 +219,7 @@ export default function HistoricoMovimentacoes() {
             'Militar': ev.mov.user_name || '',
             'Viatura': ev.mov.viatura_description || '',
             'Situação atual': ev.mov.status || '',
-            'Justificativa': ev.texto || '',
+            'Comentário': ev.texto || '',
             'ID do registro': ev.mov.id,
         })), autorSel ? `historico_${autorSel.nome}` : 'historico_movimentacoes', 'Histórico');
     };
@@ -230,15 +230,11 @@ export default function HistoricoMovimentacoes() {
 
     return (
         <Box>
-            <PageHeader
-                icon={ManageHistoryOutlined}
-                titulo="Histórico de movimentações"
-                subtitulo="Tudo o que cada administrador registrou · visível só para o Admin Geral"
-                voltarPara="/search"
-                acoes={<Button variant="outlined" startIcon={<FileDownloadOutlined />} disabled={eventos.length === 0} onClick={exportar} sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2 }}>Excel</Button>}
-            />
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5, maxWidth: '75ch' }}>
+                Tudo o que cada administrador registrou: cautelas, devoluções, entradas, saídas, reparos e comentários. Só o Admin Geral vê esta lista.
+            </Typography>
 
-            <Paper elevation={0} sx={{ p: { xs: 1.25, sm: 1.75 }, borderRadius: 3, border: `1px solid ${alpha(theme.palette.divider, 1)}`, mb: 2, display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+            <Box sx={{ mb: 2, display: 'flex', flexDirection: 'column', gap: 1.25 }}>
                 <Box sx={{ display: 'flex', gap: 1.25, flexWrap: 'wrap', alignItems: 'center' }}>
                     <ToggleButtonGroup size="small" exclusive value={periodo} onChange={(_, v) => v && setPeriodo(v)} sx={{ '& .MuiToggleButton-root': { textTransform: 'none', fontWeight: 700, px: 1.5 } }}>
                         {PERIODOS.map((p) => <ToggleButton key={p.valor} value={p.valor}>{p.label}</ToggleButton>)}
@@ -263,41 +259,42 @@ export default function HistoricoMovimentacoes() {
                                 </Box>
                             );
                         }}
-                        renderInput={(params) => <TextField {...params} label="Administrador" placeholder="Todos" sx={{ '& .MuiOutlinedInput-root': { borderRadius: 2.5 } }} />}
+                        renderInput={(params) => <TextField {...params} label="Administrador" placeholder="Todos" />}
                     />
                     <Box sx={{ flex: '2 1 260px', minWidth: 0 }}>
-                        <CampoBusca value={busca} onChange={setBusca} placeholder="Buscar por material, militar, viatura ou texto..." />
+                        <CampoBusca value={busca} onChange={setBusca} placeholder="Filtrar por material, militar, viatura ou texto" />
                     </Box>
+                    <Button variant="outlined" startIcon={<FileDownloadOutlined />} disabled={eventos.length === 0} onClick={exportar} sx={{ textTransform: 'none', fontWeight: 700 }}>Excel</Button>
                 </Box>
-                <FiltroPilulas valor={grupo} onChange={setGrupo} opcoes={GRUPOS.map((g) => ({ valor: g.valor, label: g.label, cor: g.cor, contagem: contagemGrupos[g.valor] || 0 }))} />
+                <FiltroPilulas rotulo="Tipo de registro" valor={grupo} onChange={setGrupo} opcoes={GRUPOS.map((g) => ({ valor: g.valor, label: g.label, contagem: contagemGrupos[g.valor] || 0 }))} />
                 {autorSel?.id && (
                     <Typography variant="caption" color="text.secondary">
                         Mostrando todos os registros de {autorSel.nome} no período escolhido (busca completa, sem limite de quantidade).
                     </Typography>
                 )}
-            </Paper>
+            </Box>
 
-            {erro && <Alert severity="error" sx={{ mb: 2, borderRadius: 2 }} action={<Button color="inherit" size="small" onClick={carregar}>Tentar de novo</Button>}>{erro}</Alert>}
+            {erro && <Alert severity="error" sx={{ mb: 2 }} action={<Button color="inherit" size="small" onClick={carregar}>Tentar de novo</Button>}>{erro}</Alert>}
 
             {/* Quem registrou: ranking (todos) ou resumo do selecionado */}
             {!autorSel && ranking.length > 0 && (
                 <Box sx={{ mb: 2 }}>
-                    <Typography variant="overline" sx={{ fontWeight: 800, color: 'text.secondary', letterSpacing: '0.1em' }}>Quem registrou</Typography>
+                    <Typography variant="subtitle2" component="h2" sx={{ fontWeight: 700 }}>Quem registrou</Typography>
                     <Box sx={{ display: 'flex', gap: 1.25, overflowX: 'auto', pb: 1, mt: 0.5 }}>
                         {ranking.slice(0, 12).map((r) => {
                             const u = usuariosPorId.get(r.id);
                             return (
-                                <ButtonBase key={r.chave} onClick={() => selecionarAutor(r)} sx={{ borderRadius: 3, flexShrink: 0, textAlign: 'left' }}>
-                                    <Paper elevation={0} sx={{ p: 1.5, width: 220, borderRadius: 3, border: `1px solid ${alpha(theme.palette.divider, 1)}`, '&:hover': { borderColor: 'primary.main' } }}>
+                                <ButtonBase key={r.chave} onClick={() => selecionarAutor(r)} sx={{ borderRadius: 1, flexShrink: 0, textAlign: 'left', '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 } }}>
+                                    <Paper elevation={0} sx={{ p: 1.5, width: 220, borderRadius: 1, border: '1px solid', borderColor: 'divider', '&:hover': { borderColor: 'text.secondary' } }}>
                                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                                             {r.chave === 'desconhecido'
-                                                ? <Box sx={{ width: 34, height: 34, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: alpha(theme.palette.text.primary, 0.08) }}><PersonOutline fontSize="small" /></Box>
+                                                ? <Box sx={{ width: 34, height: 34, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: 'action.hover' }}><PersonOutline fontSize="small" /></Box>
                                                 : <UserAvatar src={u?.foto_url} name={r.nome} role={u?.role} size={34} />}
                                             <Box sx={{ minWidth: 0, flex: 1 }}>
-                                                <Typography variant="body2" sx={{ fontWeight: 800 }} noWrap>{r.nome}</Typography>
+                                                <Typography variant="body2" sx={{ fontWeight: 700 }} noWrap>{r.nome}</Typography>
                                                 <Typography variant="caption" color="text.secondary" noWrap>{u?.role ? ROLE_LABELS[u.role] : r.chave === 'desconhecido' ? 'registros antigos' : '—'}</Typography>
                                             </Box>
-                                            <Typography sx={{ fontWeight: 900, fontSize: '1.25rem', color: 'primary.main' }}>{r.total}</Typography>
+                                            <Typography sx={{ fontWeight: 700, fontSize: '1.1rem', fontVariantNumeric: 'tabular-nums' }}>{r.total}</Typography>
                                         </Box>
                                         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }} noWrap>
                                             {Object.entries(r.porGrupo).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([g, n]) => `${n} ${GRUPOS.find((x) => x.valor === g)?.label.toLowerCase() || g}`).join(' · ')}
@@ -311,66 +308,61 @@ export default function HistoricoMovimentacoes() {
             )}
 
             {autorSel && (
-                <Paper elevation={0} sx={{ p: { xs: 1.5, sm: 2 }, mb: 2, borderRadius: 3, border: `1px solid ${alpha(theme.palette.primary.main, 0.35)}`, display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
+                <Paper elevation={0} sx={{ p: { xs: 1.5, sm: 2 }, mb: 2, borderRadius: 1, border: '1px solid', borderColor: 'divider', display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
                     <UserAvatar src={usuarioSel?.foto_url} name={autorSel.nome} role={usuarioSel?.role} size={48} />
                     <Box sx={{ flex: 1, minWidth: 180 }}>
-                        <Typography variant="subtitle1" sx={{ fontWeight: 800, lineHeight: 1.2 }}>{autorSel.nome}</Typography>
+                        <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 700, lineHeight: 1.2 }}>{autorSel.nome}</Typography>
                         <Typography variant="body2" color="text.secondary">{usuarioSel?.role ? ROLE_LABELS[usuarioSel.role] : 'Administrador'} · {resumoAutor?.total || 0} registro(s) no período</Typography>
                     </Box>
-                    <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
-                        {resumoAutor && Object.entries(resumoAutor.porGrupo).sort((a, b) => b[1] - a[1]).map(([g, n]) => (
-                            <Chip key={g} size="small" color={COR_GRUPO[g] || 'default'} variant="outlined" label={`${n} ${GRUPOS.find((x) => x.valor === g)?.label.toLowerCase() || g}`} sx={{ fontWeight: 700 }} />
-                        ))}
-                    </Box>
+                    <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                        {resumoAutor ? Object.entries(resumoAutor.porGrupo).sort((a, b) => b[1] - a[1]).map(([g, n]) => `${n} ${GRUPOS.find((x) => x.valor === g)?.label.toLowerCase() || g}`).join(' · ') : ''}
+                    </Typography>
                     <Button size="small" onClick={() => setAutorSel(null)} sx={{ textTransform: 'none', fontWeight: 700 }}>Ver todos</Button>
                 </Paper>
             )}
 
             {/* Linha do tempo */}
             {carregando && docs.size === 0 ? (
-                <Paper elevation={0} sx={{ p: 2, borderRadius: 3, border: `1px solid ${alpha(theme.palette.divider, 1)}`, display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+                <Paper elevation={0} sx={{ p: 2, borderRadius: 1, border: '1px solid', borderColor: 'divider', display: 'flex', flexDirection: 'column', gap: 1.25 }}>
                     {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} variant="rounded" height={52} />)}
                 </Paper>
             ) : eventos.length === 0 ? (
-                <Paper elevation={0} sx={{ borderRadius: 3, border: `1px solid ${alpha(theme.palette.divider, 1)}` }}>
-                    <EstadoVazio icon={ManageHistoryOutlined} titulo="Nenhum registro" descricao="Não há movimentações com estes filtros. Aumente o período ou limpe a busca." />
+                <Paper elevation={0} sx={{ borderRadius: 1, border: '1px solid', borderColor: 'divider' }}>
+                    <EstadoVazio titulo="Nenhum registro" descricao="Não há movimentações com estes filtros. Aumente o período ou limpe a busca." />
                 </Paper>
             ) : (
-                <Paper elevation={0} sx={{ borderRadius: 3, border: `1px solid ${alpha(theme.palette.divider, 1)}`, overflow: 'clip' }}>
-                    <Box sx={{ px: 2, py: 1, display: 'flex', alignItems: 'center', borderBottom: `1px solid ${alpha(theme.palette.divider, 1)}` }}>
-                        <Typography variant="body2" sx={{ fontWeight: 700, flex: 1 }}>{eventos.length} registro(s)</Typography>
+                <Paper elevation={0} sx={{ borderRadius: 1, border: '1px solid', borderColor: 'divider', overflow: 'clip' }}>
+                    <Box sx={{ px: 2, py: 1, display: 'flex', alignItems: 'center', borderBottom: '1px solid', borderColor: 'divider' }}>
+                        <Typography variant="body2" color="text.secondary" sx={{ flex: 1, fontVariantNumeric: 'tabular-nums' }}>{eventos.length} {eventos.length === 1 ? 'registro' : 'registros'}</Typography>
                         {carregando && <Typography variant="caption" color="text.secondary">Atualizando...</Typography>}
                     </Box>
                     {grupos.map((g) => (
                         <Box key={g.k}>
-                            <Box sx={{ px: 2, py: 0.75, position: 'sticky', top: 0, zIndex: 1, bgcolor: theme.palette.mode === 'dark' ? alpha(theme.palette.primary.main, 0.16) : alpha(theme.palette.primary.main, 0.05), borderBottom: `1px solid ${alpha(theme.palette.divider, 1)}`, backdropFilter: 'blur(6px)' }}>
-                                <Typography variant="caption" sx={{ fontWeight: 800, letterSpacing: '0.04em', color: 'text.secondary' }}>{g.rotulo} · {g.itens.length}</Typography>
+                            <Box sx={{ px: 2, py: 0.75, position: 'sticky', top: 0, zIndex: 1, bgcolor: 'background.default', borderBottom: '1px solid', borderColor: 'divider' }}>
+                                <Typography variant="body2" component="h3" sx={{ fontWeight: 700 }}>{g.rotulo} <Box component="span" sx={{ fontWeight: 400, color: 'text.secondary' }}>· {g.itens.length}</Box></Typography>
                             </Box>
                             {g.itens.map((ev) => {
                                 const grp = ACOES[ev.acao]?.grupo || 'outros';
                                 const Icon = ICONE_GRUPO[grp] || CompareArrowsOutlined;
-                                const cor = theme.palette[COR_GRUPO[grp]]?.main || theme.palette.primary.main;
                                 return (
-                                    <ButtonBase key={ev.id} onClick={() => setDetalhe(ev.mov)} sx={{ display: 'flex', width: '100%', textAlign: 'left', alignItems: 'flex-start', gap: 1.5, px: 2, py: 1.25, borderBottom: `1px solid ${alpha(theme.palette.divider, 0.6)}`, '&:hover': { bgcolor: alpha(theme.palette.primary.main, 0.03) } }}>
-                                        <Typography variant="caption" sx={{ width: 40, flexShrink: 0, pt: 0.6, fontWeight: 700, color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
+                                    <ButtonBase key={ev.id} onClick={() => setDetalhe(ev.mov)} sx={{ display: 'flex', width: '100%', textAlign: 'left', alignItems: 'flex-start', gap: 1.5, px: 2, py: 1.25, borderBottom: '1px solid', borderColor: 'divider', '&:hover': { bgcolor: 'action.hover' }, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 } }}>
+                                        <Typography variant="body2" sx={{ width: 44, flexShrink: 0, color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
                                             {ev.data.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
                                         </Typography>
-                                        <Box sx={{ width: 32, height: 32, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: alpha(cor, 0.13), color: cor, flexShrink: 0 }}>
-                                            <Icon sx={{ fontSize: 17 }} />
-                                        </Box>
+                                        <Icon sx={{ fontSize: 19, color: 'text.secondary', flexShrink: 0, mt: 0.1 }} />
                                         <Box sx={{ flex: 1, minWidth: 0 }}>
                                             <Typography variant="body2" sx={{ lineHeight: 1.45 }}>
-                                                <Box component="span" sx={{ fontWeight: 800, color: ev.autorNome || ev.autorId ? 'text.primary' : 'text.secondary', fontStyle: ev.autorNome || ev.autorId ? 'normal' : 'italic' }}>{nomeAutor(ev)}</Box>{' '}
+                                                <Box component="span" sx={{ fontWeight: 700, color: ev.autorNome || ev.autorId ? 'text.primary' : 'text.secondary' }}>{nomeAutor(ev)}</Box>{' '}
                                                 {ev.frase}
                                             </Typography>
-                                            {ev.texto && <Typography variant="body2" sx={{ mt: 0.25, fontSize: '0.8rem', color: 'text.secondary', fontStyle: 'italic' }}>“{ev.texto}”</Typography>}
-                                            <Box sx={{ display: 'flex', gap: 0.75, mt: 0.5, flexWrap: 'wrap', alignItems: 'center' }}>
-                                                <Chip size="small" label={ACOES[ev.acao]?.label || ev.acao} sx={{ height: 20, fontSize: '0.68rem', fontWeight: 700, bgcolor: alpha(cor, 0.12), color: cor }} />
-                                                <StatusChip mov={ev.mov} sx={{ height: 20, fontSize: '0.68rem', '& .MuiChip-icon': { fontSize: '0.85rem !important' } }} />
+                                            {ev.texto && <Typography variant="body2" sx={{ mt: 0.25, fontSize: '0.8125rem', color: 'text.secondary' }}>“{ev.texto}”</Typography>}
+                                            <Box sx={{ display: 'flex', columnGap: 1.25, rowGap: 0.25, mt: 0.25, flexWrap: 'wrap', alignItems: 'center' }}>
+                                                <Typography variant="caption" color="text.secondary">{ACOES[ev.acao]?.label || ev.acao}</Typography>
+                                                <StatusRotulo mov={ev.mov} sx={{ fontSize: '0.75rem', color: 'text.secondary' }} />
                                                 {ev.porMilitar && <Typography variant="caption" color="text.secondary">feito pelo militar no app</Typography>}
                                             </Box>
                                         </Box>
-                                        <Typography variant="caption" color="text.disabled" sx={{ display: { xs: 'none', md: 'block' }, pt: 0.6, flexShrink: 0 }}>{fmtDataHora(ev.data)}</Typography>
+                                        <Typography variant="caption" color="text.secondary" sx={{ display: { xs: 'none', md: 'block' }, pt: 0.25, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>{fmtDataHora(ev.data)}</Typography>
                                     </ButtonBase>
                                 );
                             })}
@@ -379,12 +371,12 @@ export default function HistoricoMovimentacoes() {
                     {(eventos.length > mostrar || temMais) && (
                         <Box sx={{ p: 1.5, display: 'flex', justifyContent: 'center', gap: 1, flexWrap: 'wrap' }}>
                             {eventos.length > mostrar && (
-                                <Button variant="outlined" startIcon={<ExpandMore />} onClick={() => setMostrar((n) => n + MOSTRAR)} sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2 }}>
+                                <Button variant="outlined" startIcon={<ExpandMore />} onClick={() => setMostrar((n) => n + MOSTRAR)} sx={{ textTransform: 'none', fontWeight: 700 }}>
                                     Mostrar mais ({eventos.length - mostrar} restantes)
                                 </Button>
                             )}
                             {eventos.length <= mostrar && temMais && !autorSel && (
-                                <Button variant="outlined" startIcon={<ExpandMore />} onClick={carregarMais} disabled={carregando} sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2 }}>
+                                <Button variant="outlined" startIcon={<ExpandMore />} onClick={carregarMais} disabled={carregando} sx={{ textTransform: 'none', fontWeight: 700 }}>
                                     Carregar registros mais antigos
                                 </Button>
                             )}

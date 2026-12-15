@@ -255,6 +255,10 @@ export function descreverLog(log) {
             out.frase = `Justificou o atraso da cautela de ${material}${d.militar ? ` (${d.militar})` : ''}${d.dias_em_aberto != null ? `, em aberto há ${d.dias_em_aberto} dias` : ''}${d.justificativa ? `: "${String(d.justificativa).slice(0, 160)}"` : ''}`;
             out.envolvido = d.militar || null;
             break;
+        case 'cautela_comentario':
+            out.frase = `Comentou a cautela de ${material}${d.militar ? ` (${d.militar})` : ''}${d.justificativa ? `: "${String(d.justificativa).slice(0, 160)}"` : ''}`;
+            out.envolvido = d.militar || null;
+            break;
         case 'movimentacao_cobranca':
             out.frase = `Cobrou ${d.tipo === 'devolucao' ? 'a devolução' : 'a assinatura'} de ${alvo} de ${d.militar || '—'} pelo chat`;
             out.envolvido = d.militar || null;

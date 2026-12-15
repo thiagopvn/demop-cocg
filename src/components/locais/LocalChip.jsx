@@ -1,6 +1,6 @@
 import { Chip, Tooltip, alpha } from '@mui/material';
 import { ViewAgenda, Inventory2, AllInbox, DoorSliding, Place, Warehouse } from '@mui/icons-material';
-import { getTipoInfo, siglaLocal } from '../../services/localizacaoService';
+import { getTipoInfo, siglaLocal, descreverNoLocal } from '../../services/localizacaoService';
 
 /** Icone por tipo de local (padrao ou criado pelo admin). */
 export function TipoLocalIcon({ tipo, ...props }) {
@@ -15,14 +15,14 @@ export function TipoLocalIcon({ tipo, ...props }) {
 }
 
 /**
- * Chip compacto de um local: "Prat. 01 ×10".
+ * Chip de um local. Com quantidade, lê-se como frase: "10 na Prateleira 01".
  * Cor derivada do tipo; locais de inoperantes ganham borda vermelha.
  */
 export default function LocalChip({ local, quantidade, size = 'small', onClick, completo = false, sx, ...rest }) {
     if (!local) return null;
     const info = getTipoInfo(local.tipo, local.tipo_label);
     const rotulo = completo ? (local.nome || siglaLocal(local)) : siglaLocal(local);
-    const label = quantidade != null ? `${rotulo} ×${quantidade}` : rotulo;
+    const label = quantidade != null ? descreverNoLocal(quantidade, local) : rotulo;
     const tooltip = `${local.nome || rotulo}${quantidade != null ? ` — ${quantidade} unidade(s)` : ''}${local.inoperantes ? ' · local de inoperantes' : ''}`;
 
     return (

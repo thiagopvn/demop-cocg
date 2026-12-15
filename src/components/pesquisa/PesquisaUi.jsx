@@ -1,9 +1,8 @@
-import { Box, Paper, Typography, Chip, IconButton, Tooltip, TextField, InputAdornment, ButtonBase, alpha, useTheme } from '@mui/material';
+import { Box, Typography, Chip, IconButton, Tooltip, TextField, InputAdornment, ButtonBase, Skeleton, alpha, useTheme } from '@mui/material';
 import {
-    ArrowBack, Search, Clear, WhatsApp, AssignmentOutlined, MoveToInboxOutlined, OutboxOutlined, BuildOutlined,
-    SwapHorizOutlined, LocalShippingOutlined, CheckCircleOutline, ScheduleOutlined, CompareArrowsOutlined,
+    Search, Clear, WhatsApp, AssignmentOutlined, MoveToInboxOutlined, OutboxOutlined, BuildOutlined,
+    SwapHorizOutlined, LocalShippingOutlined, CompareArrowsOutlined,
 } from '@mui/icons-material';
-import { useNavigate } from 'react-router-dom';
 import { linkWhatsApp } from '../../services/cautelaService';
 
 /* ------------------------------------------------------------------ */
@@ -21,62 +20,62 @@ export const infoTipo = (type) => TIPOS[type] || { label: type || '—', icon: C
 
 export function infoStatus(m) {
     switch (m?.status) {
-        case 'cautelado': return { label: 'Em aberto', cor: 'warning', icon: ScheduleOutlined };
-        case 'devolvido': return { label: 'Devolvida', cor: 'success', icon: CheckCircleOutline };
-        case 'transferido': return { label: m.transferido_para_nome ? `Transferida p/ ${m.transferido_para_nome}` : 'Transferida', cor: 'info', icon: CompareArrowsOutlined };
-        case 'emEstoque': return { label: 'No estoque', cor: 'info', icon: MoveToInboxOutlined };
+        case 'cautelado': return { label: 'Em aberto', cor: 'warning' };
+        case 'devolvido': return { label: 'Devolvida', cor: 'success' };
+        case 'transferido': return { label: m.transferido_para_nome ? `Transferida p/ ${m.transferido_para_nome}` : 'Transferida', cor: 'info' };
+        case 'emEstoque': return { label: 'No estoque', cor: 'info' };
         case 'descartado': return m.subtype === 'viatura'
-            ? { label: 'Enviada à viatura', cor: 'secondary', icon: LocalShippingOutlined }
-            : { label: m.subtype === 'consumo' ? 'Consumida' : 'Saída concluída', cor: 'secondary', icon: OutboxOutlined };
-        case 'emReparo': return { label: 'Em reparo', cor: 'warning', icon: BuildOutlined };
-        case 'devolvidaDeReparo': return { label: 'Voltou do reparo', cor: 'success', icon: CheckCircleOutline };
-        case 'alocado': return { label: 'Alocado', cor: 'primary', icon: LocalShippingOutlined };
-        case 'pendente': return { label: 'Pendente', cor: 'default', icon: ScheduleOutlined };
-        default: return { label: m?.status || '—', cor: 'default', icon: null };
+            ? { label: 'Enviada à viatura', cor: 'secondary' }
+            : { label: m.subtype === 'consumo' ? 'Consumida' : 'Saída concluída', cor: 'secondary' };
+        case 'emReparo': return { label: 'Em reparo', cor: 'warning' };
+        case 'devolvidaDeReparo': return { label: 'Voltou do reparo', cor: 'success' };
+        case 'alocado': return { label: 'Alocado', cor: 'primary' };
+        case 'pendente': return { label: 'Pendente', cor: 'default' };
+        default: return { label: m?.status || '—', cor: 'default' };
     }
 }
 
-export function TipoChip({ type, size = 'small', sx }) {
+/** Tipo da movimentação: ícone discreto + nome. */
+export function TipoRotulo({ type, sx }) {
     const t = infoTipo(type);
     const Icon = t.icon;
-    return <Chip size={size} variant="outlined" color={t.cor} icon={<Icon sx={{ fontSize: '1rem !important' }} />} label={t.label} sx={{ fontWeight: 600, ...sx }} />;
-}
-
-export function StatusChip({ mov, size = 'small', sx }) {
-    const s = infoStatus(mov);
-    const Icon = s.icon;
-    return <Chip size={size} color={s.cor} variant={s.cor === 'default' ? 'outlined' : 'filled'} icon={Icon ? <Icon sx={{ fontSize: '1rem !important' }} /> : undefined} label={s.label} sx={{ fontWeight: 600, maxWidth: 220, ...sx }} />;
-}
-
-export function AssinaturaChip({ signed, size = 'small' }) {
-    return signed
-        ? <Chip size={size} color="success" variant="outlined" icon={<CheckCircleOutline sx={{ fontSize: '1rem !important' }} />} label="Assinada" sx={{ fontWeight: 600 }} />
-        : <Chip size={size} color="error" variant="filled" icon={<ScheduleOutlined sx={{ fontSize: '1rem !important' }} />} label="Sem assinatura" sx={{ fontWeight: 600 }} />;
-}
-
-/* ------------------------------------------------------------------ */
-/* Cabeçalho das telas da pesquisa                                     */
-/* ------------------------------------------------------------------ */
-export function PageHeader({ icon: Icon, titulo, subtitulo, cor, voltarPara, acoes }) {
-    const theme = useTheme();
-    const navigate = useNavigate();
-    const c = cor || theme.palette.primary.main;
     return (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1.25, sm: 1.75 }, mb: 2.5, flexWrap: 'wrap' }}>
-            {voltarPara && (
-                <Tooltip title="Voltar para a Central de Pesquisa">
-                    <IconButton onClick={() => navigate(voltarPara)} aria-label="Voltar" sx={{ border: `1px solid ${alpha(theme.palette.divider, 1)}`, bgcolor: 'background.paper' }}>
-                        <ArrowBack />
-                    </IconButton>
-                </Tooltip>
-            )}
-            {Icon && (
-                <Box sx={{ width: { xs: 42, sm: 48 }, height: { xs: 42, sm: 48 }, borderRadius: 2.5, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', background: `linear-gradient(135deg, ${c} 0%, ${alpha(c, 0.75)} 100%)`, boxShadow: `0 6px 16px ${alpha(c, 0.28)}`, flexShrink: 0 }}>
-                    <Icon />
-                </Box>
-            )}
-            <Box sx={{ minWidth: 0, flex: 1 }}>
-                <Typography variant="h4" sx={{ fontSize: { xs: '1.15rem', sm: '1.5rem' }, fontWeight: 800, color: 'text.primary', lineHeight: 1.2 }}>
+        <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, fontSize: '0.875rem', whiteSpace: 'nowrap', ...sx }}>
+            <Icon sx={{ fontSize: 17, color: 'text.secondary' }} />
+            {t.label}
+        </Box>
+    );
+}
+
+/** Situação do registro: ponto colorido + texto (a cor nunca é a única pista). */
+export function StatusRotulo({ mov, sx }) {
+    const theme = useTheme();
+    const s = infoStatus(mov);
+    const cor = theme.palette[s.cor]?.main || theme.palette.text.disabled;
+    return (
+        <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, fontSize: '0.875rem', minWidth: 0, ...sx }}>
+            <Box component="span" sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: cor, flexShrink: 0 }} />
+            <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.label}</Box>
+        </Box>
+    );
+}
+
+/** Assinatura: só a falta dela chama atenção. */
+export function AssinaturaRotulo({ signed, size = 'small' }) {
+    return signed
+        ? <Typography component="span" variant="body2" color="text.secondary">Assinada</Typography>
+        : <Chip size={size} color="error" label="Sem assinatura" sx={{ fontWeight: 700 }} />;
+}
+
+/* ------------------------------------------------------------------ */
+/* Cabeçalho de uma tela ou de uma ficha                               */
+/* ------------------------------------------------------------------ */
+export function PageHeader({ titulo, subtitulo, acoes, antes }) {
+    return (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 2, flexWrap: 'wrap' }}>
+            {antes}
+            <Box sx={{ minWidth: 0, flex: '1 1 260px' }}>
+                <Typography variant="h5" component="h2" sx={{ fontSize: { xs: '1.15rem', sm: '1.35rem' }, fontWeight: 700, lineHeight: 1.25, wordBreak: 'break-word' }}>
                     {titulo}
                 </Typography>
                 {subtitulo && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>{subtitulo}</Typography>}
@@ -87,54 +86,59 @@ export function PageHeader({ icon: Icon, titulo, subtitulo, cor, voltarPara, aco
 }
 
 /* ------------------------------------------------------------------ */
-/* Bloco com borda (seção)                                              */
+/* Resumo em uma linha: "12 no DEMOP · 3 com militares · ..."          */
 /* ------------------------------------------------------------------ */
-export function Secao({ titulo, subtitulo, icon: Icon, acao, children, sx, semPadding = false, cor }) {
-    const theme = useTheme();
+export function Resumo({ itens, loading = false, sx }) {
     return (
-        <Paper elevation={0} sx={{ borderRadius: 3, border: `1px solid ${alpha(theme.palette.divider, 1)}`, overflow: 'hidden', ...sx }}>
-            {(titulo || acao) && (
-                <Box sx={{ px: { xs: 1.75, sm: 2.25 }, py: 1.5, display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap', borderBottom: `1px solid ${alpha(theme.palette.divider, 1)}` }}>
-                    {Icon && (
-                        <Box sx={{ width: 32, height: 32, borderRadius: 1.75, display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: alpha(cor || theme.palette.primary.main, 0.12), color: cor || 'primary.main', flexShrink: 0 }}>
-                            <Icon sx={{ fontSize: 18 }} />
+        <Box component="dl" sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 3.5, rowGap: 1, m: 0, mb: 2, ...sx }}>
+            {itens.filter(Boolean).map((i) => {
+                const conteudo = (
+                    <>
+                        <Box component="dd" sx={{ m: 0, fontSize: '1.25rem', fontWeight: 700, lineHeight: 1.2, fontVariantNumeric: 'tabular-nums', color: i.cor && Number(i.valor) > 0 ? i.cor : 'text.primary' }}>
+                            {loading && i.carrega !== false ? <Skeleton width={28} /> : i.valor}
                         </Box>
-                    )}
-                    <Box sx={{ minWidth: 0, flex: 1 }}>
-                        {titulo && <Typography variant="subtitle1" sx={{ fontWeight: 800, lineHeight: 1.25 }}>{titulo}</Typography>}
-                        {subtitulo && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.35 }}>{subtitulo}</Typography>}
-                    </Box>
-                    {acao}
-                </Box>
-            )}
-            <Box sx={semPadding ? undefined : { p: { xs: 1.5, sm: 2.25 } }}>{children}</Box>
-        </Paper>
+                        <Box component="dt" sx={{ fontSize: '0.8125rem', color: 'text.secondary', lineHeight: 1.3 }}>{i.label}</Box>
+                    </>
+                );
+                return i.onClick ? (
+                    <ButtonBase
+                        key={i.label}
+                        onClick={i.onClick}
+                        aria-pressed={Boolean(i.ativo)}
+                        sx={{
+                            display: 'flex', flexDirection: 'column', alignItems: 'flex-start', textAlign: 'left', borderRadius: 0.5, pb: 0.25,
+                            borderBottom: '2px solid', borderColor: i.ativo ? 'primary.main' : 'transparent',
+                            '&:hover dt': { color: 'text.primary', textDecoration: 'underline' },
+                            '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
+                        }}
+                    >
+                        {conteudo}
+                    </ButtonBase>
+                ) : (
+                    <Box key={i.label} sx={{ display: 'flex', flexDirection: 'column', pb: 0.25, borderBottom: '2px solid transparent' }}>{conteudo}</Box>
+                );
+            })}
+        </Box>
     );
 }
 
 /* ------------------------------------------------------------------ */
 /* Estado vazio                                                         */
 /* ------------------------------------------------------------------ */
-export function EstadoVazio({ icon = Search, titulo, descricao, acao, cor, compacto = false }) {
-    const theme = useTheme();
-    const Icon = icon;
-    const c = cor || theme.palette.text.secondary;
+export function EstadoVazio({ titulo, descricao, acao, compacto = false }) {
     return (
-        <Box sx={{ textAlign: 'center', py: compacto ? 3 : { xs: 5, sm: 7 }, px: 2, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
-            <Box sx={{ width: compacto ? 48 : 64, height: compacto ? 48 : 64, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: alpha(c, 0.1), color: c, mb: 0.5 }}>
-                <Icon sx={{ fontSize: compacto ? 24 : 32 }} />
-            </Box>
-            <Typography variant={compacto ? 'subtitle2' : 'subtitle1'} sx={{ fontWeight: 800 }}>{titulo}</Typography>
-            {descricao && <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 440 }}>{descricao}</Typography>}
-            {acao && <Box sx={{ mt: 1 }}>{acao}</Box>}
+        <Box sx={{ py: compacto ? 3 : { xs: 4, sm: 6 }, px: 2, maxWidth: 520, mx: 'auto', textAlign: 'center' }}>
+            <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>{titulo}</Typography>
+            {descricao && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{descricao}</Typography>}
+            {acao && <Box sx={{ mt: 1.5 }}>{acao}</Box>}
         </Box>
     );
 }
 
 /* ------------------------------------------------------------------ */
-/* Campo de busca                                                       */
+/* Campo para filtrar a lista que está na tela                          */
 /* ------------------------------------------------------------------ */
-export function CampoBusca({ value, onChange, placeholder = 'Buscar...', sx, autoFocus }) {
+export function CampoBusca({ value, onChange, placeholder = 'Filtrar...', sx, autoFocus }) {
     return (
         <TextField
             value={value}
@@ -143,13 +147,14 @@ export function CampoBusca({ value, onChange, placeholder = 'Buscar...', sx, aut
             size="small"
             fullWidth
             autoFocus={autoFocus}
-            sx={{ '& .MuiOutlinedInput-root': { borderRadius: 2.5, bgcolor: 'background.paper' }, ...sx }}
+            sx={{ '& .MuiOutlinedInput-root': { bgcolor: 'background.paper' }, ...sx }}
             slotProps={{
+                htmlInput: { 'aria-label': placeholder },
                 input: {
                     startAdornment: <InputAdornment position="start"><Search fontSize="small" color="action" /></InputAdornment>,
                     endAdornment: value ? (
                         <InputAdornment position="end">
-                            <IconButton size="small" onClick={() => onChange('')} aria-label="Limpar busca"><Clear fontSize="small" /></IconButton>
+                            <IconButton size="small" onClick={() => onChange('')} aria-label="Limpar o filtro"><Clear fontSize="small" /></IconButton>
                         </InputAdornment>
                     ) : null,
                 },
@@ -159,32 +164,32 @@ export function CampoBusca({ value, onChange, placeholder = 'Buscar...', sx, aut
 }
 
 /* ------------------------------------------------------------------ */
-/* Pílulas de filtro (com contagem)                                     */
+/* Filtros de uma lista, com a contagem de cada um                      */
 /* ------------------------------------------------------------------ */
-export function FiltroPilulas({ opcoes, valor, onChange, sx }) {
+export function FiltroPilulas({ opcoes, valor, onChange, sx, rotulo = 'Filtro' }) {
     const theme = useTheme();
     return (
-        <Box sx={{ display: 'flex', gap: 0.75, overflowX: 'auto', pb: 0.25, scrollbarWidth: 'thin', ...sx }}>
+        <Box role="group" aria-label={rotulo} sx={{ display: 'flex', gap: 0.5, overflowX: 'auto', pb: 0.25, scrollbarWidth: 'thin', ...sx }}>
             {opcoes.map((o) => {
                 const ativo = o.valor === valor;
-                const c = o.cor && theme.palette[o.cor] ? theme.palette[o.cor].main : theme.palette.primary.main;
+                const alerta = o.cor === 'error' && Number(o.contagem) > 0;
                 return (
                     <ButtonBase
                         key={o.valor}
                         onClick={() => onChange(o.valor)}
                         aria-pressed={ativo}
                         sx={{
-                            px: 1.5, py: 0.75, borderRadius: 999, flexShrink: 0, gap: 0.75, fontSize: '0.82rem', fontWeight: 700,
-                            border: `1px solid ${ativo ? c : alpha(theme.palette.divider, 1)}`,
-                            bgcolor: ativo ? alpha(c, theme.palette.mode === 'dark' ? 0.22 : 0.1) : 'background.paper',
-                            color: ativo ? c : 'text.secondary',
-                            transition: 'all 0.15s ease',
-                            '&:hover': { borderColor: c, color: c },
+                            px: 1.25, py: 0.75, minHeight: 36, '@media (pointer: coarse)': { minHeight: 44 }, borderRadius: 1, flexShrink: 0, gap: 0.75, fontSize: '0.875rem', fontWeight: ativo ? 700 : 500,
+                            color: ativo ? 'primary.contrastText' : 'text.primary',
+                            bgcolor: ativo ? 'primary.main' : 'transparent',
+                            transition: 'background-color 0.15s ease',
+                            '&:hover': { bgcolor: ativo ? 'primary.main' : alpha(theme.palette.text.primary, 0.06) },
+                            '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
                         }}
                     >
                         {o.label}
                         {o.contagem !== undefined && o.contagem !== null && (
-                            <Box component="span" sx={{ px: 0.75, minWidth: 20, borderRadius: 999, fontSize: '0.72rem', lineHeight: '18px', bgcolor: ativo ? c : alpha(theme.palette.text.primary, 0.08), color: ativo ? theme.palette.getContrastText(c) : 'text.secondary' }}>
+                            <Box component="span" sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700, color: ativo ? 'inherit' : alerta ? 'error.main' : 'text.secondary' }}>
                                 {o.contagem}
                             </Box>
                         )}

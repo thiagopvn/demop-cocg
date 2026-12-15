@@ -64,7 +64,6 @@ import {
   query,
   where,
   getDocs,
-  getDoc,
   updateDoc,
   orderBy,
   doc,
@@ -98,6 +97,8 @@ import db from "../../firebase/db";
 import { verifyToken } from "../../firebase/token";
 import { logAudit } from "../../firebase/auditLog";
 import CautelaStrip from "../../components/CautelaStrip";
+import useMinhasCautelas from "../../hooks/useMinhasCautelas";
+import { firebaseAuthSignOut } from "../../firebase/authSync";
 import CautelasPendentesPanel from "../../components/cautelas/CautelasPendentesPanel";
 import DevolucaoReceiptStrip from "../../components/DevolucaoReceiptStrip";
 import UpcomingMaintenances from "../../components/maintenance/UpcomingMaintenances";
@@ -384,6 +385,36 @@ DateFilterBar.displayName = "DateFilterBar";
 
 // ==================== SECTION HEADER ====================
 
+/** Avisa quando a lista de cautelas do usuário não pôde ser confirmada com o servidor. */
+function AvisoMinhasCautelas({ minhas, onSair }) {
+  if (minhas.erro) {
+    const sessao = minhas.erro.code === "permission-denied";
+    return (
+      <Alert
+        severity="error"
+        sx={{ mb: 2, borderRadius: 2, alignItems: "center" }}
+        action={
+          <Button color="inherit" size="small" onClick={sessao ? onSair : minhas.tentarDeNovo} sx={{ fontWeight: 700, whiteSpace: "nowrap" }}>
+            {sessao ? "Entrar de novo" : "Tentar de novo"}
+          </Button>
+        }
+      >
+        {sessao
+          ? "Sua sessão expirou e as cautelas não puderam ser carregadas. Entre de novo para ver e assinar."
+          : "Não foi possível carregar suas cautelas. Confira a internet e tente de novo."}
+      </Alert>
+    );
+  }
+  if (!minhas.carregando && minhas.semConexao) {
+    return (
+      <Alert severity="warning" sx={{ mb: 2, borderRadius: 2 }}>
+        Sem conexão com o servidor. A lista se atualiza sozinha quando a internet voltar.
+      </Alert>
+    );
+  }
+  return null;
+}
+
 const SectionHeader = memo(({ title, icon, action, count }) => (
   <Box
     sx={{
@@ -529,10 +560,10 @@ export default function Home() {
   // Alertas de conferência (chefe → admin)
   const [alertasConferencia, setAlertasConferencia] = useState([]);
 
-  // User-specific state
-  const [minhasCautelas, setMinhasCautelas] = useState([]);
-  const [activeCautelas, setActiveCautelas] = useState([]);
-  const [returnedCautelas, setReturnedCautelas] = useState([]);
+  // Cautelas do próprio usuário (qualquer papel), sempre em tempo real
+  const [userId, setUserId] = useState(null);
+  const minhas = useMinhasCautelas(userId);
+  const { pendentes: minhasCautelas, ativas: activeCautelas, devolvidas: returnedCautelas } = minhas;
 
   // UI state
   const [snackbarOpen, setSnackbarOpen] = useState(false);
@@ -783,95 +814,15 @@ export default function Home() {
         if (user) {
           setUserRole(user.role);
           setUserName(user.username || "Usuario");
-
+          // Liga os ouvintes das cautelas do próprio usuário (useMinhasCautelas)
+          setUserId(user.userId || null);
         }
 
         const role = user?.role;
 
-        // User/chefe role: simple fetch
+        // Militar/chefe: a tela só mostra as próprias cautelas, que chegam pelo useMinhasCautelas
         if (role === "user" || role === "chefe") {
-          if (user?.userId) {
-            let pendingCautelasSnap = { docs: [] };
-            let pendingSaidasSnap = { docs: [] };
-            let pendingTrocasSnap = { docs: [] };
-            let returnsSnap = { docs: [] };
-            let activeSnap = { docs: [] };
-
-            // Promise.allSettled: 1 query falhando (ex.: índice ausente) não derruba as outras
-            const results = await Promise.allSettled([
-              getDocs(
-                query(
-                  collection(db, "movimentacoes"),
-                  where("user", "==", user.userId),
-                  where("type", "==", "cautela"),
-                  where("signed", "==", false)
-                )
-              ),
-              getDocs(
-                query(
-                  collection(db, "movimentacoes"),
-                  where("user", "==", user.userId),
-                  where("type", "==", "saída"),
-                  where("signed", "==", false)
-                )
-              ),
-              getDocs(
-                query(
-                  collection(db, "movimentacoes"),
-                  where("user", "==", user.userId),
-                  where("type", "==", "troca"),
-                  where("signed", "==", false)
-                )
-              ),
-              getDocs(
-                query(
-                  collection(db, "movimentacoes"),
-                  where("user", "==", user.userId),
-                  where("status", "in", ["devolvido", "devolvidaDeReparo"])
-                )
-              ),
-              getDocs(
-                query(
-                  collection(db, "movimentacoes"),
-                  where("user", "==", user.userId),
-                  where("type", "==", "cautela"),
-                  where("status", "==", "cautelado"),
-                  where("signed", "==", true)
-                )
-              ),
-            ]);
-            const [r0, r1, r2, r3, r4] = results;
-            if (r0.status === 'fulfilled') pendingCautelasSnap = r0.value; else console.error('cautelas pendentes:', r0.reason);
-            if (r1.status === 'fulfilled') pendingSaidasSnap = r1.value; else console.error('saidas pendentes:', r1.reason);
-            if (r2.status === 'fulfilled') pendingTrocasSnap = r2.value; else console.error('trocas pendentes:', r2.reason);
-            if (r3.status === 'fulfilled') returnsSnap = r3.value; else console.error('devolucoes:', r3.reason);
-            if (r4.status === 'fulfilled') activeSnap = r4.value; else console.error('cautelas ativas:', r4.reason);
-
-            // Filtrar saídas: só mostrar as novas (que têm subtype definido)
-            const saidasFiltradas = pendingSaidasSnap.docs.filter((d) => {
-              const data = d.data();
-              return data.subtype;
-            });
-            const pendingSnap = {
-              docs: [...pendingCautelasSnap.docs, ...saidasFiltradas, ...pendingTrocasSnap.docs]
-            };
-            if (isMounted) {
-              setMinhasCautelas(
-                pendingSnap.docs.map((d) => ({ id: d.id, ...d.data() }))
-              );
-              setReturnedCautelas(
-                returnsSnap.docs
-                  .map((d) => ({ id: d.id, ...d.data() }))
-                  .filter((item) => !item.user_acknowledged_return)
-              );
-              setActiveCautelas(
-                activeSnap.docs.map((d) => ({ id: d.id, ...d.data() }))
-              );
-              setLoading(false);
-            }
-          } else {
-            if (isMounted) setLoading(false);
-          }
+          if (isMounted) setLoading(false);
           return;
         }
 
@@ -952,91 +903,6 @@ export default function Home() {
           (err) => console.error("Listener tarefas DEMOP:", err)
         );
         unsubscribers.push(taskUnsub);
-
-        // User's own cautelas + saídas + trocas pendentes (real-time)
-        if (user?.userId) {
-          const cautelaUnsub = onSnapshot(
-            query(
-              collection(db, "movimentacoes"),
-              where("user", "==", user.userId),
-              where("type", "==", "cautela"),
-              where("signed", "==", false)
-            ),
-            (snap) => {
-              if (isMounted) {
-                const cautelas = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-                setMinhasCautelas((prev) => {
-                  const outros = prev.filter((m) => m.type === "saída" || m.type === "troca");
-                  return [...cautelas, ...outros];
-                });
-              }
-            },
-            (err) => console.error("Listener cautelas pendentes:", err)
-          );
-          unsubscribers.push(cautelaUnsub);
-
-          const saidaUnsub = onSnapshot(
-            query(
-              collection(db, "movimentacoes"),
-              where("user", "==", user.userId),
-              where("type", "==", "saída"),
-              where("signed", "==", false)
-            ),
-            (snap) => {
-              if (isMounted) {
-                // Filtrar: só saídas novas com subtype (ignora saídas antigas)
-                const saidas = snap.docs
-                  .map((d) => ({ id: d.id, ...d.data() }))
-                  .filter((m) => m.subtype);
-                setMinhasCautelas((prev) => {
-                  const outros = prev.filter((m) => m.type === "cautela" || m.type === "troca");
-                  return [...outros, ...saidas];
-                });
-              }
-            },
-            (err) => console.error("Listener saídas pendentes:", err)
-          );
-          unsubscribers.push(saidaUnsub);
-
-          const trocaUnsub = onSnapshot(
-            query(
-              collection(db, "movimentacoes"),
-              where("user", "==", user.userId),
-              where("type", "==", "troca"),
-              where("signed", "==", false)
-            ),
-            (snap) => {
-              if (isMounted) {
-                const trocas = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-                setMinhasCautelas((prev) => {
-                  const outros = prev.filter((m) => m.type === "cautela" || m.type === "saída");
-                  return [...outros, ...trocas];
-                });
-              }
-            },
-            (err) => console.error("Listener trocas pendentes:", err)
-          );
-          unsubscribers.push(trocaUnsub);
-
-          const returnUnsub = onSnapshot(
-            query(
-              collection(db, "movimentacoes"),
-              where("user", "==", user.userId),
-              where("status", "in", ["devolvido", "devolvidaDeReparo"])
-            ),
-            (snap) => {
-              if (isMounted) {
-                setReturnedCautelas(
-                  snap.docs
-                    .map((d) => ({ id: d.id, ...d.data() }))
-                    .filter((item) => !item.user_acknowledged_return)
-                );
-              }
-            },
-            (err) => console.error("Listener devoluções:", err)
-          );
-          unsubscribers.push(returnUnsub);
-        }
       } catch (error) {
         console.error("Erro na inicializacao:", error);
         if (isMounted) setLoading(false);
@@ -1077,29 +943,22 @@ export default function Home() {
 
   // ==================== HANDLERS ====================
 
+  // Lança o erro de volta: quem chama (CautelaStrip) só mostra o comprovante se gravou de fato.
+  // As listas se atualizam sozinhas pelo useMinhasCautelas.
   const handleSign = async (movimentacaoId) => {
     try {
-      const docRef = doc(db, "movimentacoes", movimentacaoId);
-      const docSnap = await getDoc(docRef);
-      if (docSnap.exists()) {
-        await updateDoc(docRef, { signed: true, signed_date: serverTimestamp() });
-        if (userRole === "user") {
-          const signedItem = minhasCautelas.find((c) => c.id === movimentacaoId);
-          setMinhasCautelas((prev) => prev.filter((c) => c.id !== movimentacaoId));
-          if (signedItem) {
-            setActiveCautelas((prev) => [
-              ...prev,
-              { ...signedItem, signed: true, status: "cautelado" },
-            ]);
-          }
-        }
-        setSnackbarMessage("Cautela assinada com sucesso!");
-        setSnackbarOpen(true);
-      }
+      await updateDoc(doc(db, "movimentacoes", movimentacaoId), { signed: true, signed_date: serverTimestamp() });
+      setSnackbarMessage("Cautela assinada com sucesso!");
+      setSnackbarOpen(true);
     } catch (error) {
       console.error("Erro ao assinar:", error);
-      setSnackbarMessage("Erro ao assinar a cautela.");
+      setSnackbarMessage(
+        error?.code === "permission-denied"
+          ? "Não foi possível assinar: sua sessão expirou. Saia e entre de novo no app."
+          : "Não foi possível assinar a cautela. Confira a internet e tente de novo."
+      );
       setSnackbarOpen(true);
+      throw error;
     }
   };
 
@@ -1108,9 +967,6 @@ export default function Home() {
       await updateDoc(doc(db, "movimentacoes", movimentacaoId), {
         user_acknowledged_return: true,
       });
-      if (userRole === "user") {
-        setReturnedCautelas((prev) => prev.filter((c) => c.id !== movimentacaoId));
-      }
       setSnackbarMessage("Comprovante confirmado!");
       setSnackbarOpen(true);
     } catch (error) {
@@ -1280,6 +1136,15 @@ export default function Home() {
     );
   }
 
+  // Só dá para dizer "nenhuma pendência" com a resposta do servidor em mãos
+  const listaConfiavel = !minhas.carregando && !minhas.erro && !minhas.semConexao;
+
+  const sairParaLogin = async () => {
+    await firebaseAuthSignOut();
+    localStorage.removeItem("token");
+    navigate("/");
+  };
+
   // ==================== USER / CHEFE VIEW ====================
 
   if (userRole === "user" || userRole === "chefe") {
@@ -1307,6 +1172,9 @@ export default function Home() {
               </Typography>
             </Paper>
 
+            <AvisoMinhasCautelas minhas={minhas} onSair={sairParaLogin} />
+
+            {(minhasCautelas.length > 0 || listaConfiavel) && (
             <Paper
               elevation={0}
               sx={{
@@ -1353,6 +1221,7 @@ export default function Home() {
                 </Box>
               </Box>
             </Paper>
+            )}
 
             {minhasCautelas.length > 0 ? (
               <Box sx={{ display: "flex", flexDirection: "column", gap: 2, mb: 2 }}>
@@ -1360,6 +1229,14 @@ export default function Home() {
                   <CautelaStrip key={cautela.id} cautela={cautela} onSign={handleSign} />
                 ))}
               </Box>
+            ) : !listaConfiavel ? (
+              // Sem resposta do servidor ainda: não afirma "tudo em dia"
+              minhas.carregando && (
+                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 1.5, py: 4 }}>
+                  <CircularProgress size={22} />
+                  <Typography variant="body2" color="text.secondary">Verificando suas cautelas...</Typography>
+                </Box>
+              )
             ) : (
               <Paper
                 elevation={0}
@@ -1491,7 +1368,7 @@ export default function Home() {
                     </Card>
                   ))}
                 </Box>
-              ) : (
+              ) : listaConfiavel && (
                 <Paper
                   elevation={0}
                   sx={{
@@ -1675,6 +1552,48 @@ export default function Home() {
                   </Box>
                 </Box>
               </Box>
+
+              {/* ====== CAUTELAS DO PRÓPRIO USUÁRIO (para assinar) ======
+                  Ficavam no fim da página, depois de todos os gráficos, e passavam despercebidas. */}
+              <AvisoMinhasCautelas minhas={minhas} onSair={sairParaLogin} />
+              {minhasCautelas.length > 0 && (
+                <Paper
+                  elevation={0}
+                  sx={{ p: { xs: 2, sm: 2.5 }, mb: 3, borderRadius: 2, border: "1px solid", borderColor: alpha("#f59e0b", 0.5) }}
+                >
+                  <SectionHeader
+                    title="Aguardando a sua assinatura"
+                    icon={<PendingActions sx={{ color: "#f59e0b", fontSize: 22 }} />}
+                    count={minhasCautelas.length}
+                  />
+                  <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", lg: "repeat(2, minmax(0, 1fr))" } }}>
+                    {minhasCautelas.map((cautela) => (
+                      <CautelaStrip key={cautela.id} cautela={cautela} onSign={handleSign} />
+                    ))}
+                  </Box>
+                </Paper>
+              )}
+              {returnedCautelas.length > 0 && (
+                <Paper
+                  elevation={0}
+                  sx={{ p: { xs: 2, sm: 2.5 }, mb: 3, borderRadius: 2, border: "1px solid", borderColor: alpha("#22c55e", 0.4) }}
+                >
+                  <SectionHeader
+                    title="Comprovantes de Devolucao"
+                    icon={<AssignmentTurnedIn sx={{ color: "#22c55e", fontSize: 22 }} />}
+                    count={returnedCautelas.length}
+                  />
+                  <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", lg: "repeat(2, minmax(0, 1fr))" } }}>
+                    {returnedCautelas.map((cautela) => (
+                      <DevolucaoReceiptStrip
+                        key={cautela.id}
+                        cautela={cautela}
+                        onAcknowledge={handleAcknowledgeReturn}
+                      />
+                    ))}
+                  </Box>
+                </Paper>
+              )}
 
               {/* ====== DEMOP TASKS BANNER ====== */}
               {demopTasks.length > 0 && (
@@ -2024,60 +1943,8 @@ export default function Home() {
               <Grid container spacing={{ xs: 1.5, sm: 2 }}>
                 {/* User's cautelas + Devolutions */}
                 <Grid item xs={12}>
-                  {minhasCautelas.length > 0 && (
-                    <Paper
-                      sx={{
-                        p: { xs: 2, sm: 2.5 },
-                        borderRadius: 2,
-                        border: "1px solid",
-                        borderColor: alpha("#f59e0b", 0.3),
-                        mb: 2,
-                        maxHeight: 280,
-                        overflow: "auto",
-                      }}
-                    >
-                      <SectionHeader
-                        title="Suas Cautelas"
-                        icon={<PendingActions sx={{ color: "#f59e0b", fontSize: 22 }} />}
-                        count={minhasCautelas.filter((c) => !c.signed).length}
-                      />
-                      <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
-                        {minhasCautelas.map((cautela) => (
-                          <CautelaStrip key={cautela.id} cautela={cautela} onSign={handleSign} />
-                        ))}
-                      </Box>
-                    </Paper>
-                  )}
-
-                  {returnedCautelas.length > 0 && (
-                    <Paper
-                      sx={{
-                        p: { xs: 2, sm: 2.5 },
-                        borderRadius: 2,
-                        border: "1px solid",
-                        borderColor: alpha("#22c55e", 0.3),
-                        maxHeight: 280,
-                        overflow: "auto",
-                      }}
-                    >
-                      <SectionHeader
-                        title="Comprovantes de Devolucao"
-                        icon={<AssignmentTurnedIn sx={{ color: "#22c55e", fontSize: 22 }} />}
-                        count={returnedCautelas.length}
-                      />
-                      <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
-                        {returnedCautelas.map((cautela) => (
-                          <DevolucaoReceiptStrip
-                            key={cautela.id}
-                            cautela={cautela}
-                            onAcknowledge={handleAcknowledgeReturn}
-                          />
-                        ))}
-                      </Box>
-                    </Paper>
-                  )}
-
-                  {minhasCautelas.length === 0 && returnedCautelas.length === 0 && (
+                  {/* As cautelas e comprovantes do próprio usuário ficam no topo da página */}
+                  {listaConfiavel && minhasCautelas.length === 0 && returnedCautelas.length === 0 && (
                     <Paper
                       sx={{
                         p: { xs: 1.5, sm: 3 },

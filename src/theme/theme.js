@@ -2,6 +2,16 @@ import { createTheme } from '@mui/material/styles';
 
 const baseTheme = createTheme();
 
+// Posição dos avisos (Snackbar) respeitando a barra de status e a barra de navegação do celular
+const avisoNoTopo = (t) => ({
+  top: 'calc(8px + env(safe-area-inset-top, 0px))',
+  [t.breakpoints.up('sm')]: { top: 'calc(24px + env(safe-area-inset-top, 0px))' },
+});
+const avisoEmbaixo = (t) => ({
+  bottom: 'calc(var(--demop-bottom-nav, env(safe-area-inset-bottom, 0px)) + 8px)',
+  [t.breakpoints.up('sm')]: { bottom: 'calc(var(--demop-bottom-nav, env(safe-area-inset-bottom, 0px)) + 24px)' },
+});
+
 const palettes = {
   light: {
     mode: 'light',
@@ -347,6 +357,17 @@ export const getTheme = (mode = 'light') => {
       },
       MuiDialog: {
         styleOverrides: {
+          // App instalado no celular (PWA / Android): a página vai por baixo da barra de status
+          // (hora, sinal, bateria) e da barra de gestos. Esse espaço fica fora de toda janela,
+          // então título e botão de fechar nunca ficam escondidos. No navegador comum os
+          // valores são 0 e nada muda.
+          container: {
+            boxSizing: 'border-box',
+            paddingTop: 'env(safe-area-inset-top, 0px)',
+            paddingRight: 'env(safe-area-inset-right, 0px)',
+            paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+            paddingLeft: 'env(safe-area-inset-left, 0px)',
+          },
           paper: {
             borderRadius: 16,
             boxShadow: '0 24px 48px rgba(0,0,0,0.2)',
@@ -357,6 +378,18 @@ export const getTheme = (mode = 'light') => {
               borderRadius: 12,
             },
           },
+          // fullScreen no celular ocupa toda a área útil (a regra acima deixava uma margem de
+          // 16px e o cabeçalho ia para baixo da barra de status)
+          paperFullScreen: {
+            [baseTheme.breakpoints.down('sm')]: {
+              margin: 0,
+              width: '100%',
+              maxWidth: '100%',
+              height: '100%',
+              maxHeight: 'none',
+              borderRadius: 0,
+            },
+          },
         },
       },
       MuiDrawer: {
@@ -365,6 +398,10 @@ export const getTheme = (mode = 'light') => {
             borderRadius: 0,
             boxShadow: '4px 0 24px rgba(0,0,0,0.08)',
           },
+          // Gavetas laterais e do topo começam abaixo da barra de status
+          paperAnchorLeft: { paddingTop: 'env(safe-area-inset-top, 0px)' },
+          paperAnchorRight: { paddingTop: 'env(safe-area-inset-top, 0px)' },
+          paperAnchorTop: { paddingTop: 'env(safe-area-inset-top, 0px)' },
         },
       },
       MuiTableCell: {
@@ -428,6 +465,16 @@ export const getTheme = (mode = 'light') => {
       MuiSnackbar: {
         defaultProps: {
           anchorOrigin: { vertical: 'bottom', horizontal: 'center' },
+        },
+        // Avisos: abaixo da barra de status quando no topo; acima da barra de navegação do
+        // celular quando embaixo
+        styleOverrides: {
+          anchorOriginTopCenter: avisoNoTopo(baseTheme),
+          anchorOriginTopLeft: avisoNoTopo(baseTheme),
+          anchorOriginTopRight: avisoNoTopo(baseTheme),
+          anchorOriginBottomCenter: avisoEmbaixo(baseTheme),
+          anchorOriginBottomLeft: avisoEmbaixo(baseTheme),
+          anchorOriginBottomRight: avisoEmbaixo(baseTheme),
         },
       },
     },

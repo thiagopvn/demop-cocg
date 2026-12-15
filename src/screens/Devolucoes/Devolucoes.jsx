@@ -507,7 +507,7 @@ export default function Devolucoes() {
       try {
         const alocs = await listarAlocacoesDoMaterial(materialId);
         const texto = descreverAlocacoes(alocs);
-        ondeGuardar = texto ? ` Guardar em: ${texto}.` : " Este material ainda não tem local definido no DEMOP.";
+        ondeGuardar = texto ? ` Local no DEMOP: ${texto}.` : " Este material ainda não tem local definido no DEMOP.";
       } catch {
         ondeGuardar = "";
       }
@@ -1054,6 +1054,7 @@ export default function Devolucoes() {
                 material={localDialogMaterial}
                 loggedUserId={loggedUserId}
                 loggedUserName={loggedUserName}
+                onGuardado={(message) => setSnackbar({ open: true, message, severity: "success" })}
               />
             </Suspense>
           )}

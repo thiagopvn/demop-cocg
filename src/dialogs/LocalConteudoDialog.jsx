@@ -37,10 +37,14 @@ import {
     getTipoInfo,
     resumirLocalizacao,
     guardarNoLocal,
-    calcularEntradaAoGuardar,
+    planejarGuarda,
+    resolverOrigem,
+    ORIGEM_NOVAS,
+    preposicaoLocal,
     definirQuantidadeNoLocal,
     moverEntreLocais,
 } from '../services/localizacaoService';
+import OrigemUnidades from '../components/locais/OrigemUnidades';
 import { TipoLocalIcon } from '../components/locais/LocalChip';
 import QuantidadeField from '../components/QuantidadeField';
 import { descreverInoperanciaPeloLocal } from '../services/inoperanciaService';
@@ -78,6 +82,7 @@ export default function LocalConteudoDialog({
     const [msg, setMsg] = useState(null);
     const [novoMaterial, setNovoMaterial] = useState(null);
     const [novaQtd, setNovaQtd] = useState(1);
+    const [origem, setOrigem] = useState(null);
     const [moverDe, setMoverDe] = useState(null);
     const [moverPara, setMoverPara] = useState(null);
     const [moverQtd, setMoverQtd] = useState(1);
@@ -89,6 +94,7 @@ export default function LocalConteudoDialog({
         setMsg(null);
         setNovoMaterial(null);
         setNovaQtd(1);
+        setOrigem(null);
         setMoverDe(null);
         setMoverPara(null);
     }, [open, local?.id]);
@@ -126,9 +132,13 @@ export default function LocalConteudoDialog({
             .map(o => ({ ...o, jaAqui: jaAqui.has(o.material.id) }));
     }, [materials, alocacoesPorMaterial, alocacoes]);
 
-    const entradaPrevista = novoMaterial
-        ? calcularEntradaAoGuardar(novoMaterial.material, alocacoesPorMaterial?.get(novoMaterial.material.id) || [], novaQtd)
-        : 0;
+    // De onde saem as unidades: as sem local primeiro; o que faltar, de outro local ou unidades novas
+    const plano = novoMaterial
+        ? planejarGuarda(novoMaterial.material, alocacoesPorMaterial?.get(novoMaterial.material.id) || [], novaQtd, local?.id)
+        : null;
+    const origemEfetiva = resolverOrigem(plano, origem);
+    const falta = plano?.falta || 0;
+    const somaAoEstoque = falta > 0 && origemEfetiva === ORIGEM_NOVAS;
     const totalAtualNovo = novoMaterial ? novoMaterial.resumo.unidadesDemop + novoMaterial.resumo.emViatura : 0;
 
     const user = { userId: loggedUserId, userName: loggedUserName };
@@ -138,9 +148,11 @@ export default function LocalConteudoDialog({
         try {
             const r = await fn();
             if (sucesso) setMsg({ tipo: 'success', texto: typeof sucesso === 'function' ? sucesso(r) : sucesso });
+            return true;
         } catch (e) {
             console.error(e);
             setMsg({ tipo: 'error', texto: e?.message || 'Não foi possível salvar.' });
+            return false;
         } finally {
             setBusy(false);
         }
@@ -150,15 +162,18 @@ export default function LocalConteudoDialog({
         if (!novoMaterial) return;
         const qtd = Math.max(0, Math.floor(Number(novaQtd) || 0));
         if (qtd <= 0) return setMsg({ tipo: 'warning', texto: 'Informe uma quantidade maior que zero.' });
+        if (falta > 0 && !origemEfetiva) return setMsg({ tipo: 'warning', texto: 'Escolha de onde saem as unidades.' });
         const descricao = novoMaterial.material.description;
+        const origemLocal = falta > 0 && origemEfetiva !== ORIGEM_NOVAS ? plano.fontes.find(f => f.local.id === origemEfetiva)?.local : undefined;
         executar(
-            () => guardarNoLocal({ material: novoMaterial.material, local, quantidade: qtd, ...user }),
+            () => guardarNoLocal({ material: novoMaterial.material, local, quantidade: qtd, origemLocal, permitirEntrada: somaAoEstoque, ...user }),
             (r) => [
-                `${qtd} un. de "${descricao}" guardada(s) em ${local.nome}.`,
-                r?.entrada > 0 ? `Quantitativo atualizado: total ${r.totalAntes} → ${r.totalDepois}.` : null,
+                `${qtd} un. de "${descricao}" guardada(s) ${preposicaoLocal(local)} ${local.nome}.`,
+                r?.movidas > 0 ? `${r.movidas === 1 ? 'Saiu 1' : `Saíram ${r.movidas}`} de ${r.origem}.` : null,
+                r?.entrada > 0 ? `Total do material: ${r.totalAntes} → ${r.totalDepois}.` : null,
                 descreverInoperanciaPeloLocal(r?.inoperancia),
-            ].filter(Boolean).join(' · ')
-        ).then(() => { setNovoMaterial(null); setNovaQtd(1); });
+            ].filter(Boolean).join(' ')
+        ).then((deuCerto) => { if (deuCerto) { setNovoMaterial(null); setNovaQtd(1); setOrigem(null); } });
     };
 
     const handleSetQtd = (linha, valor) => {
@@ -167,7 +182,7 @@ export default function LocalConteudoDialog({
         if (nova === atual) return;
         const outras = linha.resumo.alocadas - atual;
         if (outras + nova > linha.resumo.unidadesDemop) {
-            return setMsg({ tipo: 'warning', texto: `Máximo aqui: ${Math.max(0, linha.resumo.unidadesDemop - outras)} (o DEMOP tem ${linha.resumo.unidadesDemop} un. deste material). Para dar entrada de unidades novas, use "Guardar material aqui" abaixo.` });
+            return setMsg({ tipo: 'warning', texto: `Máximo aqui: ${Math.max(0, linha.resumo.unidadesDemop - outras)} (o DEMOP tem ${linha.resumo.unidadesDemop} un. deste material). Para pôr mais, use "Guardar material aqui" abaixo: dá para tirar de outro local ou dizer que são unidades novas.` });
         }
         executar(
             () => definirQuantidadeNoLocal({ material: linha.material, local, quantidade: nova, ...user }),
@@ -306,7 +321,7 @@ export default function LocalConteudoDialog({
                         getOptionLabel={(o) => o.material.description || ''}
                         isOptionEqualToValue={(a, b) => a.material.id === b.material.id}
                         value={novoMaterial}
-                        onChange={(_, v) => { setNovoMaterial(v); setNovaQtd(v ? Math.max(1, v.resumo.semLocal) : 1); }}
+                        onChange={(_, v) => { setNovoMaterial(v); setNovaQtd(v ? Math.max(1, v.resumo.semLocal) : 1); setOrigem(null); }}
                         groupBy={(o) => GRUPOS[grupoDe(o.resumo)]}
                         renderOption={(props, o) => {
                             const { key, ...rest } = props;
@@ -335,32 +350,24 @@ export default function LocalConteudoDialog({
                         onChange={setNovaQtd}
                         min={1}
                         disabled={busy}
-                        helper={!novoMaterial ? undefined : entradaPrevista > 0 ? `+${entradaPrevista} no estoque` : novoMaterial.resumo.semLocal > 0 ? `${novoMaterial.resumo.semLocal} sem local` : 'nenhuma sem local'}
-                        helperDestaque={entradaPrevista > 0}
+                        helper={!novoMaterial ? undefined : novoMaterial.resumo.semLocal > 0 ? `${novoMaterial.resumo.semLocal} sem local` : 'nenhuma sem local'}
                     />
                     <Button
                         variant="contained"
-                        color={entradaPrevista > 0 ? 'warning' : 'success'}
+                        color={somaAoEstoque ? 'warning' : 'success'}
                         onClick={handleAdicionar}
-                        disabled={busy || !novoMaterial || !(Number(novaQtd) > 0)}
-                        startIcon={busy ? <CircularProgress size={16} color="inherit" /> : entradaPrevista > 0 ? <PlaylistAdd /> : <Add />}
+                        disabled={busy || !novoMaterial || !(Number(novaQtd) > 0) || (falta > 0 && !origemEfetiva)}
+                        startIcon={busy ? <CircularProgress size={16} color="inherit" /> : somaAoEstoque ? <PlaylistAdd /> : <Add />}
                         sx={{ textTransform: 'none', borderRadius: 2, fontWeight: 700, whiteSpace: 'nowrap', height: 40 }}
                     >
-                        {entradaPrevista > 0 ? 'Guardar e atualizar estoque' : 'Guardar'}
+                        {somaAoEstoque ? `Guardar e somar ${falta} ao estoque` : 'Guardar'}
                     </Button>
                 </Box>
 
-                <Collapse in={entradaPrevista > 0}>
-                    <Alert severity="warning" icon={<PlaylistAdd fontSize="inherit" />} sx={{ mt: 1.5, borderRadius: 2, '& .MuiAlert-message': { width: '100%' } }}>
-                        <Typography variant="body2" sx={{ fontWeight: 700, lineHeight: 1.3 }}>
-                            {entradaPrevista} unidade(s) a mais do que há sem local
-                        </Typography>
-                        <Typography variant="body2" sx={{ lineHeight: 1.35 }}>
-                            Ao guardar, o quantitativo de "{novoMaterial?.material.description}" é atualizado de <strong>{totalAtualNovo}</strong> para <strong>{totalAtualNovo + entradaPrevista}</strong>.
-                            Se as unidades já existem em outro local, prefira <strong>Mover</strong>.
-                        </Typography>
-                    </Alert>
-                </Collapse>
+                {/* Passou do que está sem local: a pessoa escolhe de onde saem as unidades (o estoque não sobe sozinho) */}
+                {novoMaterial && (
+                    <OrigemUnidades plano={plano} totalAtual={totalAtualNovo} valor={origemEfetiva} onChange={setOrigem} disabled={busy} sx={{ mt: 1.5 }} />
+                )}
 
                 <Collapse in={Boolean(msg)}>
                     {msg && <Alert severity={msg.tipo} sx={{ mt: 2, borderRadius: 2 }} onClose={() => setMsg(null)}>{msg.texto}</Alert>}

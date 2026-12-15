@@ -2,21 +2,26 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Box, Paper, Typography, Button, IconButton, Tooltip, Chip, Grid, alpha, useTheme } from '@mui/material';
 import {
-    DrawOutlined, AlarmOutlined, ChevronRight, ForumOutlined, NoteAddOutlined, NotificationsActiveOutlined, HourglassBottom,
+    DrawOutlined, AlarmOutlined, ChevronRight, ForumOutlined, ChatBubbleOutline, NotificationsActiveOutlined, HourglassBottom,
 } from '@mui/icons-material';
 import { useCautelasAbertas, useAgora } from '../../hooks/useCautelasAbertas';
-import useCurrentUser from '../../hooks/useCurrentUser';
 import { linkCobranca } from '../../services/cautelaService';
 import { PRAZO_CAUTELA_DIAS, VALIDADE_JUSTIFICATIVA_DIAS, diasDesde, situacaoPrazo, textoDias } from '../../utils/cautelaPrazo';
-import JustificativaAtrasoDialog from './JustificativaAtrasoDialog';
+import MovDetalhesDrawer from '../pesquisa/MovDetalhesDrawer';
 
 const MAX_ITENS = 4;
 
-function ItemCautela({ mov, detalhe, detalheCor, acoes }) {
+function ItemCautela({ mov, detalhe, detalheCor, acoes, onAbrir }) {
     const theme = useTheme();
     return (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 1, px: 1.25, borderRadius: 2, '&:hover': { bgcolor: alpha(theme.palette.text.primary, 0.03) } }}>
-            <Box sx={{ minWidth: 0, flex: 1 }}>
+            <Box
+                role="button"
+                tabIndex={0}
+                onClick={() => onAbrir(mov)}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onAbrir(mov); } }}
+                sx={{ minWidth: 0, flex: 1, cursor: 'pointer', borderRadius: 1, '&:focus-visible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: 2 } }}
+            >
                 <Typography variant="body2" sx={{ fontWeight: 700, lineHeight: 1.3 }} noWrap title={mov.material_description}>
                     {mov.material_description} <Box component="span" sx={{ color: 'text.secondary', fontWeight: 600 }}>· {mov.quantity} un.</Box>
                 </Typography>
@@ -61,10 +66,9 @@ function Coluna({ titulo, subtitulo, icon, cor, total, children, verTodas }) {
 export default function CautelasPendentesPanel() {
     const theme = useTheme();
     const navigate = useNavigate();
-    const currentUser = useCurrentUser();
     const { cautelas, loading } = useCautelasAbertas();
     const agora = useAgora();
-    const [justificando, setJustificando] = useState(null);
+    const [aberta, setAberta] = useState(null); // { id, comentar }
 
     const { semAssinatura, atrasadas, justificadas } = useMemo(() => {
         const sem = cautelas.filter((c) => !c.signed).sort((a, b) => diasDesde(b.date, agora) - diasDesde(a.date, agora));
@@ -83,7 +87,10 @@ export default function CautelasPendentesPanel() {
 
     const corAssin = theme.palette.secondary.main;
     const corAtraso = theme.palette.error.main;
-    const autor = { userId: currentUser.userId, nome: currentUser.fullName || currentUser.username, username: currentUser.username };
+    // Sempre a versão em tempo real: o comentário recém-escrito aparece na hora
+    const movAberta = aberta ? cautelas.find((c) => c.id === aberta.id) || null : null;
+    const abrir = (mov) => setAberta({ id: mov.id, comentar: false });
+    const comentar = (mov) => setAberta({ id: mov.id, comentar: true });
 
     const botaoCobrar = (mov, subtipo) => mov.user && (
         <Tooltip title={subtipo === 'assinatura' ? 'Cobrar assinatura pelo chat' : 'Cobrar devolução pelo chat'}>
@@ -100,7 +107,7 @@ export default function CautelasPendentesPanel() {
                 <Box sx={{ flex: 1, minWidth: 0 }}>
                     <Typography variant="subtitle1" sx={{ fontWeight: 800, lineHeight: 1.25 }}>Cautelas que precisam de atenção</Typography>
                     <Typography variant="caption" color="text.secondary">
-                        Prazo de {PRAZO_CAUTELA_DIAS} dias · a justificativa do atraso vale {VALIDADE_JUSTIFICATIVA_DIAS} dias
+                        Prazo de {PRAZO_CAUTELA_DIAS} dias · um comentário na cautela atrasada vale como justificativa por {VALIDADE_JUSTIFICATIVA_DIAS} dias
                     </Typography>
                 </Box>
                 {justificadas > 0 && (
@@ -116,25 +123,26 @@ export default function CautelasPendentesPanel() {
                         {semAssinatura.length === 0 ? (
                             <Typography variant="body2" color="text.secondary" sx={{ px: 1.25, py: 1 }}>Todas as cautelas estão assinadas.</Typography>
                         ) : semAssinatura.slice(0, MAX_ITENS).map((m) => (
-                            <ItemCautela key={m.id} mov={m} detalhe={`cautelada ${textoDias(diasDesde(m.date, agora))}`} detalheCor="text.secondary" acoes={botaoCobrar(m, 'assinatura')} />
+                            <ItemCautela key={m.id} mov={m} onAbrir={abrir} detalhe={`cautelada ${textoDias(diasDesde(m.date, agora))}`} detalheCor="text.secondary" acoes={botaoCobrar(m, 'assinatura')} />
                         ))}
                     </Coluna>
                 </Grid>
                 <Grid item xs={12} md={6}>
-                    <Coluna titulo={`Atrasadas (+${PRAZO_CAUTELA_DIAS} dias)`} subtitulo="Cobrar a devolução ou registrar o motivo" icon={AlarmOutlined} cor={corAtraso} total={atrasadas.length} verTodas={() => navigate('/search/cautelas?f=atrasadas')}>
+                    <Coluna titulo={`Atrasadas (+${PRAZO_CAUTELA_DIAS} dias)`} subtitulo="Cobrar a devolução ou comentar o motivo" icon={AlarmOutlined} cor={corAtraso} total={atrasadas.length} verTodas={() => navigate('/search/cautelas?f=atrasadas')}>
                         {atrasadas.length === 0 ? (
                             <Typography variant="body2" color="text.secondary" sx={{ px: 1.25, py: 1 }}>Nenhuma cautela atrasada sem justificativa.</Typography>
                         ) : atrasadas.slice(0, MAX_ITENS).map(({ mov, s }) => (
                             <ItemCautela
                                 key={mov.id}
                                 mov={mov}
+                                onAbrir={abrir}
                                 detalhe={`${s.dias} dias${s.justificativaVencida ? ' · justificativa vencida' : ' · sem justificativa'}`}
                                 detalheCor={corAtraso}
                                 acoes={(
                                     <>
-                                        <Tooltip title="Registrar o motivo do atraso">
-                                            <IconButton size="small" onClick={() => setJustificando(mov)} aria-label="Justificar atraso" sx={{ color: 'warning.dark' }}>
-                                                <NoteAddOutlined fontSize="small" />
+                                        <Tooltip title="Comentar o motivo do atraso">
+                                            <IconButton size="small" onClick={() => comentar(mov)} aria-label="Comentar o motivo do atraso" sx={{ color: 'warning.dark' }}>
+                                                <ChatBubbleOutline fontSize="small" />
                                             </IconButton>
                                         </Tooltip>
                                         {botaoCobrar(mov, 'devolucao')}
@@ -146,7 +154,7 @@ export default function CautelasPendentesPanel() {
                 </Grid>
             </Grid>
 
-            <JustificativaAtrasoDialog open={Boolean(justificando)} mov={justificando} onClose={() => setJustificando(null)} autor={autor} />
+            <MovDetalhesDrawer open={Boolean(movAberta)} mov={movAberta} agora={agora} focoComentario={Boolean(aberta?.comentar)} onClose={() => setAberta(null)} />
         </Paper>
     );
 }

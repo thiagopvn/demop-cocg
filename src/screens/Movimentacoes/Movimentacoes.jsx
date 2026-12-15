@@ -276,7 +276,7 @@ export default function Movimentacao() {
                     sender: userId,
                     sender_name: userName,
                     signed: false,
-                    categoria: material.categoria,
+                    categoria: material.categoria || null,
                     viatura: null,
                     viatura_description: null,
                     observacoes: observacoes || null,
@@ -286,7 +286,7 @@ export default function Movimentacao() {
                 if (userSelected) {
                     movementData.user = userSelected.id;
                     movementData.user_name = userSelected.full_name;
-                    movementData.telefone_responsavel = userSelected.telefone;
+                    movementData.telefone_responsavel = userSelected.telefone || null;
                     if (userSelected.rg) movementData.user_rg = userSelected.rg;
                 }
 
@@ -642,7 +642,7 @@ export default function Movimentacao() {
                 sender: userId,
                 sender_name: userName,
                 signed: false,
-                categoria: materialSelected.categoria,
+                categoria: materialSelected.categoria || null,
                 viatura: null,
                 viatura_description: null,
                 observacoes: observacoes || null,
@@ -651,7 +651,7 @@ export default function Movimentacao() {
             if (userSelected) {
                 movementData.user = userSelected.id;
                 movementData.user_name = userSelected.full_name;
-                movementData.telefone_responsavel = userSelected.telefone;
+                movementData.telefone_responsavel = userSelected.telefone || null;
                 if (userSelected.rg) movementData.user_rg = userSelected.rg;
             }
 
@@ -1516,9 +1516,14 @@ export default function Movimentacao() {
                                                     <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                                                             <PersonIcon color="secondary" fontSize="small" />
-                                                            <Typography variant="subtitle2" fontWeight={600}>
-                                                                {userSelected.full_name}
-                                                            </Typography>
+                                                            <Box sx={{ minWidth: 0 }}>
+                                                                <Typography variant="subtitle2" fontWeight={600}>
+                                                                    {userSelected.full_name}
+                                                                </Typography>
+                                                                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontVariantNumeric: 'tabular-nums' }}>
+                                                                    {[userSelected.rg ? `RG ${userSelected.rg}` : 'Sem RG no cadastro', userSelected.OBM].filter(Boolean).join(' · ')}
+                                                                </Typography>
+                                                            </Box>
                                                         </Box>
                                                         <IconButton size="small" onClick={() => setUserSelected(null)} color="error">
                                                             <CloseIcon fontSize="small" />
@@ -1710,9 +1715,14 @@ export default function Movimentacao() {
                                             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                                                     <PersonIcon color="secondary" fontSize="small" />
-                                                    <Typography variant="subtitle2" fontWeight={600}>
-                                                        {userSelected.full_name}
-                                                    </Typography>
+                                                    <Box sx={{ minWidth: 0 }}>
+                                                        <Typography variant="subtitle2" fontWeight={600}>
+                                                            {userSelected.full_name}
+                                                        </Typography>
+                                                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontVariantNumeric: 'tabular-nums' }}>
+                                                            {[userSelected.rg ? `RG ${userSelected.rg}` : 'Sem RG no cadastro', userSelected.OBM].filter(Boolean).join(' · ')}
+                                                        </Typography>
+                                                    </Box>
                                                 </Box>
                                                 <IconButton size="small" onClick={() => setUserSelected(null)} color="error">
                                                     <CloseIcon fontSize="small" />

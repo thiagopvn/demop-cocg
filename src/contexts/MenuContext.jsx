@@ -1035,7 +1035,7 @@ function MenuContext({ children }) {
         sx={{
           '& .MuiDialog-paper': {
             borderRadius: 3,
-            minWidth: 320,
+            minWidth: { xs: 0, sm: 320 },
             boxShadow: '0 24px 48px rgba(0,0,0,0.2)',
           }
         }}
@@ -1111,7 +1111,7 @@ function MenuContext({ children }) {
         sx={{
           '& .MuiDialog-paper': {
             borderRadius: 3,
-            minWidth: 400,
+            minWidth: { xs: 0, sm: 400 },
             boxShadow: '0 24px 48px rgba(0,0,0,0.2)',
           }
         }}

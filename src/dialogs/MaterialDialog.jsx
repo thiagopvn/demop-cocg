@@ -46,6 +46,7 @@ import { CategoriaContext } from '../contexts/CategoriaContext';
 import { logAudit } from '../firebase/auditLog';
 import { findSimilarMaterials } from '../utils/materialSimilarity';
 import { incrementTaskProgress } from '../firebase/taskProgress';
+import { levarConferenciaParaViaturas } from '../services/conferenciaService';
 import { findBestTemplate } from '../utils/maintenanceTemplateMatcher';
 import { MAINTENANCE_TYPE_LABELS } from '../data/maintenanceTemplates';
 import { applySelectedMaintenances } from '../utils/seedMaintenances';
@@ -404,6 +405,7 @@ const MaterialDialog = ({ open, onClose, material, loggedUserName, loggedUserId,
             estoque_atual: Number(estoqueAtual),
             ultima_movimentacao: serverTimestamp(),
             conferido_por: loggedUserName || null,
+            conferido_por_id: loggedUserId || null,
             ultima_conferencia: serverTimestamp(),
         };
 
@@ -502,6 +504,9 @@ const MaterialDialog = ({ open, onClose, material, loggedUserName, loggedUserId,
                     },
                 });
                 incrementTaskProgress(loggedUserId, loggedUserName);
+                // Salvar o material conta como conferência: vale também nas viaturas em que ele está
+                levarConferenciaParaViaturas(material.id, { userId: loggedUserId, userName: loggedUserName })
+                    .catch((e) => console.error('Conferência nas viaturas:', e));
             } else {
                 const materialsCollection = collection(db, 'materials');
                 const newDoc = await addDoc(materialsCollection, {

@@ -1,29 +1,33 @@
 import { arrayUnion, doc, serverTimestamp, Timestamp, updateDoc } from 'firebase/firestore';
 import db from '../firebase/db';
 import { logAudit } from '../firebase/auditLog';
-import { diasDesde } from '../utils/cautelaPrazo';
+import { diasDesde, isCautelaAberta, passouDoPrazo } from '../utils/cautelaPrazo';
 
 /**
- * Registra (ou atualiza) o motivo de uma cautela continuar em aberto depois do prazo.
- * Guarda texto, autor e data/hora; a anterior fica no histórico (`justificativas_atraso`).
- * Não altera estoque, status nem assinatura.
+ * Comenta uma movimentação (qualquer cautela, em qualquer momento). Guarda texto, autor e
+ * data/hora em `comentarios` e em `ultimo_comentario`.
+ * Se a cautela está fora do prazo, o comentário também vale como justificativa do atraso
+ * (`justificativa_atraso`, que segura a cobrança por 5 dias).
+ * Não altera estoque, status nem assinatura. Devolve o comentário gravado.
  */
-export async function salvarJustificativaAtraso({ mov, texto, autor }) {
+export async function comentarMovimentacao({ mov, texto, autor }) {
     const limpo = String(texto || '').trim();
-    if (!mov?.id) throw new Error('Cautela inválida.');
-    if (limpo.length < 3) throw new Error('Escreva o motivo do atraso.');
+    if (!mov?.id) throw new Error('Registro inválido.');
+    if (limpo.length < 3) throw new Error('Escreva o comentário.');
 
     const autorNome = autor?.nome || autor?.username || 'Militar';
-    const registro = { texto: limpo, autor_id: autor?.userId || null, autor_nome: autorNome };
+    const atraso = passouDoPrazo(mov);
+    const registro = { texto: limpo, autor_id: autor?.userId || null, autor_nome: autorNome, ...(atraso ? { atraso: true } : {}) };
 
     await updateDoc(doc(db, 'movimentacoes', mov.id), {
-        justificativa_atraso: { ...registro, em: serverTimestamp() },
-        // serverTimestamp não é aceito dentro de arrays: o histórico usa a hora do aparelho
-        justificativas_atraso: arrayUnion({ ...registro, em: Timestamp.now() }),
+        // serverTimestamp não é aceito dentro de arrays: a lista usa a hora do aparelho
+        comentarios: arrayUnion({ ...registro, em: Timestamp.now() }),
+        ultimo_comentario: { ...registro, em: serverTimestamp() },
+        ...(atraso ? { justificativa_atraso: { texto: limpo, autor_id: registro.autor_id, autor_nome: autorNome, em: serverTimestamp() } } : {}),
     });
 
     logAudit({
-        action: 'cautela_justificativa',
+        action: atraso ? 'cautela_justificativa' : 'cautela_comentario',
         userId: autor?.userId || null,
         userName: autorNome,
         targetCollection: 'movimentacoes',
@@ -35,10 +39,12 @@ export async function salvarJustificativaAtraso({ mov, texto, autor }) {
             quantidade: mov.quantity,
             militar: mov.user_name || undefined,
             militarId: mov.user || undefined,
-            dias_em_aberto: diasDesde(mov.date),
+            dias_em_aberto: isCautelaAberta(mov) ? diasDesde(mov.date) : undefined,
             justificativa: limpo,
         },
     });
+
+    return { ...registro, em: new Date() };
 }
 
 /** Link do chat interno já com o diálogo de cobrança aberto. */

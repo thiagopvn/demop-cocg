@@ -29,7 +29,10 @@ import { useDebounce } from '../hooks/useDebounce';
 const MAX_RESULTS = 30;
 
 // Componente de linha memoizado
-const UserRow = memo(({ user, isSelected, onSelect, onPopoverOpen, onPopoverClose, isSmallScreen }) => (
+const chaveNome = (u) => String(u.full_name || '').trim().toLowerCase();
+const chaveRg = (u) => String(u.rg || '').replace(/\D/g, '');
+
+const UserRow = memo(({ user, isSelected, onSelect, onPopoverOpen, onPopoverClose, isSmallScreen, aviso }) => (
     <TableRow
         hover
         onClick={() => onSelect(user)}
@@ -47,13 +50,17 @@ const UserRow = memo(({ user, isSelected, onSelect, onPopoverOpen, onPopoverClos
             >
                 {user.full_name}
             </Typography>
-            {user.OBM && (
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5 }}>
-                    <BadgeIcon sx={{ fontSize: 14, color: 'text.disabled' }} />
-                    <Typography variant="caption" color="text.secondary">
-                        {user.OBM}
-                    </Typography>
-                </Box>
+            {/* RG sempre à vista: há militares com o mesmo nome e o RG é o que os separa */}
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5 }}>
+                <BadgeIcon sx={{ fontSize: 14, color: 'text.disabled' }} />
+                <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                    {[user.rg ? `RG ${user.rg}` : 'Sem RG no cadastro', user.OBM].filter(Boolean).join(' · ')}
+                </Typography>
+            </Box>
+            {aviso && (
+                <Typography variant="caption" sx={{ display: 'block', mt: 0.25, fontWeight: 600, color: 'warning.dark' }}>
+                    {aviso}
+                </Typography>
             )}
         </TableCell>
         {!isSmallScreen && (
@@ -144,6 +151,25 @@ const UserSearch = ({ userCritery, onSetUserCritery, onSelectUser, selectedItem 
 
         return results;
     }, [debouncedSearchTerm, allUsers]);
+
+    // Cadastros que se confundem: mesmo nome (homônimos) ou mesmo RG (cadastro repetido)
+    const repetidos = useMemo(() => {
+        const nomes = new Map();
+        const rgs = new Map();
+        allUsers.forEach((u) => {
+            const n = chaveNome(u);
+            const r = chaveRg(u);
+            if (n) nomes.set(n, (nomes.get(n) || 0) + 1);
+            if (r) rgs.set(r, (rgs.get(r) || 0) + 1);
+        });
+        return { nomes, rgs };
+    }, [allUsers]);
+
+    const avisoDe = useCallback((u) => {
+        if ((repetidos.rgs.get(chaveRg(u)) || 0) > 1) return 'Este RG aparece em mais de um cadastro. Confira com o militar qual ele usa.';
+        if ((repetidos.nomes.get(chaveNome(u)) || 0) > 1) return 'Há outro militar com este nome. Confira o RG.';
+        return null;
+    }, [repetidos]);
 
     const handlePopoverOpen = useCallback((event, user) => {
         setPopoverData({ anchorEl: event.currentTarget, user });
@@ -264,6 +290,7 @@ const UserSearch = ({ userCritery, onSetUserCritery, onSelectUser, selectedItem 
                                     onPopoverOpen={handlePopoverOpen}
                                     onPopoverClose={handlePopoverClose}
                                     isSmallScreen={isSmallScreen}
+                                    aviso={avisoDe(user)}
                                 />
                             ))
                         )}

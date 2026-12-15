@@ -1,14 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-    Box, Grid, Paper, Tabs, Tab, Typography, Chip, Button, IconButton, Tooltip, Badge, TextField, MenuItem,
-    ToggleButtonGroup, ToggleButton, Dialog, DialogTitle, DialogContent, DialogActions, Alert, LinearProgress,
-    alpha, useTheme,
+    Box, Grid, Paper, Typography, Button, IconButton, Tooltip, Badge, TextField, MenuItem, Skeleton,
+    ToggleButtonGroup, ToggleButton, Dialog, DialogTitle, DialogContent, DialogActions, Alert, useTheme,
 } from '@mui/material';
 import {
-    BuildOutlined, AttachFile, CheckCircleOutline, DeleteForever, PlaceOutlined, DescriptionOutlined, EventOutlined,
-    PersonOutline, ViewModuleOutlined, ViewListOutlined, FileDownloadOutlined, HistoryToggleOffOutlined, TaskAltOutlined,
-    Inventory2Outlined, ContentCopy,
+    AttachFile, CheckCircleOutline, DeleteForever, ViewModuleOutlined, ViewListOutlined, FileDownloadOutlined, ContentCopy,
 } from '@mui/icons-material';
 import { collection, doc, onSnapshot, orderBy, query, serverTimestamp, updateDoc, where } from 'firebase/firestore';
 import db from '../../firebase/db';
@@ -20,8 +17,7 @@ import { useDebounce } from '../../hooks/useDebounce';
 import { useAgora } from '../../hooks/useCautelasAbertas';
 import { diasDesde, fmtData, paraData } from '../../utils/cautelaPrazo';
 import { normalizar } from '../../components/dashboard/painelUtils';
-import { KpiTile } from '../../components/dashboard/PainelWidgets';
-import { PageHeader, CampoBusca, StatusChip, EstadoVazio, clamp } from '../../components/pesquisa/PesquisaUi';
+import { CampoBusca, FiltroPilulas, StatusRotulo, EstadoVazio, clamp } from '../../components/pesquisa/PesquisaUi';
 import ResultList from '../../components/pesquisa/ResultList';
 import MovDetalhesDrawer from '../../components/pesquisa/MovDetalhesDrawer';
 import ExcluirMovDialog from '../../components/pesquisa/ExcluirMovDialog';
@@ -32,12 +28,13 @@ const ABAS = ['emReparo', 'retornaram', 'todos'];
 const LIMITE_ANTIGO = 30;
 const POR_PAGINA_CARTOES = 24;
 
-/** Cor pelo tempo em reparo: até 15 dias azul, até 30 âmbar, depois vermelho. */
+/** Cor do texto pelo tempo em reparo: neutro até 15 dias, âmbar até 30, depois vermelho. */
 const corIdade = (theme, dias, retornou) => {
-    if (retornou) return theme.palette.success.main;
-    if (dias > LIMITE_ANTIGO) return theme.palette.error.main;
-    if (dias > 15) return theme.palette.warning.main;
-    return theme.palette.info.main;
+    const tom = theme.palette.mode === 'dark' ? 'light' : 'dark';
+    if (retornou) return theme.palette.success[tom];
+    if (dias > LIMITE_ANTIGO) return theme.palette.error[tom];
+    if (dias > 15) return theme.palette.warning[tom];
+    return theme.palette.text.secondary;
 };
 
 const textoBusca = (m) => normalizar([m.material_description, m.repairLocation, m.seiNumber, m.motivoReparo, m.sender_name, m.user_name, m.categoria, m.devolvido_por_nome].filter(Boolean).join(' '));
@@ -62,58 +59,50 @@ function CartaoReparo({ m, agora, onAbrir, onAnexos, onRetorno, onExcluir }) {
             elevation={0}
             onClick={() => onAbrir(m)}
             sx={{
-                height: '100%', borderRadius: 3, border: `1px solid ${alpha(theme.palette.divider, 1)}`, overflow: 'hidden', cursor: 'pointer',
-                display: 'flex', flexDirection: 'column', transition: 'all 0.2s ease',
-                '&:hover': { borderColor: cor, boxShadow: `0 10px 24px ${alpha(cor, 0.14)}`, transform: 'translateY(-2px)' },
+                height: '100%', borderRadius: 1, border: '1px solid', borderColor: 'divider', overflow: 'hidden', cursor: 'pointer',
+                display: 'flex', flexDirection: 'column', transition: 'border-color 0.15s ease',
+                '&:hover': { borderColor: 'text.secondary' },
             }}
         >
-            <Box sx={{ height: 4, bgcolor: cor }} />
-            <Box sx={{ p: 1.75, display: 'flex', flexDirection: 'column', gap: 1.1, flex: 1 }}>
+            <Box sx={{ p: 1.75, display: 'flex', flexDirection: 'column', gap: 0.75, flex: 1 }}>
                 <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
-                    <Typography variant="subtitle2" sx={{ fontWeight: 800, lineHeight: 1.3, flex: 1, ...clamp(2) }}>{m.material_description || '—'}</Typography>
-                    <Chip size="small" label={`${m.quantity || 0} un.`} sx={{ fontWeight: 800, bgcolor: alpha(cor, 0.14), color: cor }} />
+                    <Typography variant="subtitle2" sx={{ fontWeight: 700, lineHeight: 1.3, flex: 1, ...clamp(2) }}>{m.material_description || '—'}</Typography>
+                    <Typography variant="body2" sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>{m.quantity || 0} un.</Typography>
                 </Box>
 
-                <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
-                    <Chip size="small" variant="outlined" icon={<PlaceOutlined sx={{ fontSize: '1rem !important' }} />} label={m.repairLocation || 'Local não informado'} sx={{ maxWidth: '100%', fontWeight: 600 }} />
-                    {m.seiNumber && (
-                        <Tooltip title={copiado ? 'Copiado!' : 'Copiar nº SEI'}>
-                            <Chip size="small" variant="outlined" icon={<DescriptionOutlined sx={{ fontSize: '1rem !important' }} />} deleteIcon={<ContentCopy sx={{ fontSize: '0.9rem !important' }} />} onDelete={copiarSei} label={`SEI ${m.seiNumber}`} sx={{ maxWidth: '100%', fontFamily: 'monospace', fontWeight: 600 }} />
+                <Typography variant="body2">{m.repairLocation || 'Local não informado'}</Typography>
+                {m.seiNumber && (
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
+                        <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums', wordBreak: 'break-all' }}>SEI {m.seiNumber}</Typography>
+                        <Tooltip title={copiado ? 'Copiado!' : 'Copiar o nº SEI'}>
+                            <IconButton size="small" onClick={copiarSei} aria-label="Copiar o nº SEI"><ContentCopy sx={{ fontSize: 14 }} /></IconButton>
                         </Tooltip>
-                    )}
-                </Box>
+                    </Box>
+                )}
 
                 {m.motivoReparo && (
-                    <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.82rem', ...clamp(2) }} title={m.motivoReparo}>
+                    <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.8125rem', ...clamp(2) }} title={m.motivoReparo}>
                         {m.motivoReparo}
                     </Typography>
                 )}
 
-                <Box sx={{ mt: 'auto' }}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 0.5 }}>
-                        <EventOutlined sx={{ fontSize: 16, color: 'text.secondary' }} />
-                        <Typography variant="caption" color="text.secondary" sx={{ flex: 1 }}>
-                            {retornou ? `Enviado ${fmtData(m.date)} · voltou ${fmtData(m.returned_date)}` : `Enviado em ${fmtData(m.date)}`}
-                        </Typography>
-                        <Typography variant="caption" sx={{ fontWeight: 800, color: cor }}>
+                <Box sx={{ mt: 'auto', pt: 0.5 }}>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontVariantNumeric: 'tabular-nums' }}>
+                        {retornou ? `Enviado em ${fmtData(m.date)} · voltou em ${fmtData(m.returned_date)}` : `Enviado em ${fmtData(m.date)}`}
+                        {' · '}
+                        <Box component="span" sx={{ fontWeight: 700, color: cor }}>
                             {retornou ? `${dias} dia(s) fora` : dias === 0 ? 'hoje' : `há ${dias} ${dias === 1 ? 'dia' : 'dias'}`}
-                        </Typography>
-                    </Box>
-                    {!retornou && (
-                        <LinearProgress variant="determinate" value={Math.min(100, (dias / 60) * 100)} sx={{ height: 5, borderRadius: 3, bgcolor: alpha(cor, 0.14), '& .MuiLinearProgress-bar': { bgcolor: cor, borderRadius: 3 } }} />
-                    )}
-                    {(responsavel || (retornou && m.devolvido_por_nome)) && (
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mt: 0.75 }}>
-                            <PersonOutline sx={{ fontSize: 16, color: 'text.secondary' }} />
-                            <Typography variant="caption" color="text.secondary" noWrap>
-                                {responsavel ? `Enviado por ${responsavel}` : ''}{retornou && m.devolvido_por_nome ? `${responsavel ? ' · ' : ''}recebido por ${m.devolvido_por_nome}` : ''}
-                            </Typography>
                         </Box>
+                    </Typography>
+                    {(responsavel || (retornou && m.devolvido_por_nome)) && (
+                        <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>
+                            {responsavel ? `Enviado por ${responsavel}` : ''}{retornou && m.devolvido_por_nome ? `${responsavel ? ' · ' : ''}recebido por ${m.devolvido_por_nome}` : ''}
+                        </Typography>
                     )}
                 </Box>
             </Box>
-            <Box onClick={(e) => e.stopPropagation()} sx={{ px: 1, py: 0.75, borderTop: `1px solid ${alpha(theme.palette.divider, 1)}`, display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                <Button size="small" onClick={() => onAnexos(m)} startIcon={<Badge badgeContent={anexos} color="primary" max={99}><AttachFile fontSize="small" /></Badge>} sx={{ textTransform: 'none', fontWeight: 700 }}>
+            <Box onClick={(e) => e.stopPropagation()} sx={{ px: 1, py: 0.75, borderTop: '1px solid', borderColor: 'divider', display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                <Button size="small" onClick={() => onAnexos(m)} startIcon={<Badge badgeContent={anexos} color="primary" max={99}><AttachFile fontSize="small" /></Badge>} sx={{ textTransform: 'none', fontWeight: 600, color: 'text.secondary', minWidth: 0, px: 1 }}>
                     Anexos
                 </Button>
                 <Box sx={{ flex: 1 }} />
@@ -123,9 +112,9 @@ function CartaoReparo({ m, agora, onAbrir, onAnexos, onRetorno, onExcluir }) {
                     </Tooltip>
                 )}
                 {retornou ? (
-                    <Chip size="small" color="success" icon={<CheckCircleOutline sx={{ fontSize: '1rem !important' }} />} label="Retornou" sx={{ fontWeight: 700 }} />
+                    <StatusRotulo mov={m} sx={{ pr: 1 }} />
                 ) : (
-                    <Button size="small" variant="contained" color="success" disableElevation startIcon={<CheckCircleOutline />} onClick={() => onRetorno(m)} sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2 }}>
+                    <Button size="small" variant="outlined" color="success" onClick={() => onRetorno(m)} sx={{ textTransform: 'none', fontWeight: 700, whiteSpace: 'nowrap', minWidth: 0, px: 1.5 }}>
                         Registrar retorno
                     </Button>
                 )}
@@ -255,122 +244,103 @@ export default function Reparos() {
 
     const colunas = [
         {
-            key: 'material', label: 'Material', minWidth: 200,
+            key: 'material', label: 'Material', minWidth: 200, ordenar: (m) => m.material_description || '',
             render: (m) => (
                 <Box>
-                    <Typography variant="body2" sx={{ fontWeight: 700, ...clamp(2) }}>{m.material_description}</Typography>
+                    <Typography variant="body2" sx={{ fontWeight: 600, ...clamp(2) }}>{m.material_description}</Typography>
                     <Typography variant="caption" color="text.secondary">{m.quantity} un.{m.sender_name ? ` · por ${m.sender_name}` : ''}</Typography>
                 </Box>
             ),
         },
-        { key: 'local', label: 'Local', minWidth: 120, render: (m) => <Chip size="small" variant="outlined" icon={<PlaceOutlined sx={{ fontSize: '1rem !important' }} />} label={m.repairLocation || 'N/I'} sx={{ fontWeight: 600 }} /> },
-        { key: 'sei', label: 'SEI', minWidth: 120, render: (m) => <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>{m.seiNumber || '—'}</Typography> },
-        { key: 'motivo', label: 'Motivo', minWidth: 180, render: (m) => <Typography variant="body2" sx={{ ...clamp(2), fontSize: '0.82rem' }} title={m.motivoReparo}>{m.motivoReparo || '—'}</Typography> },
+        { key: 'local', label: 'Local', minWidth: 120, ordenar: (m) => m.repairLocation || '', render: (m) => <Typography variant="body2">{m.repairLocation || 'Não informado'}</Typography> },
+        { key: 'sei', label: 'SEI', minWidth: 120, render: (m) => <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>{m.seiNumber || '—'}</Typography> },
+        { key: 'motivo', label: 'Motivo', minWidth: 180, render: (m) => <Typography variant="body2" sx={{ ...clamp(2), fontSize: '0.8125rem' }} title={m.motivoReparo}>{m.motivoReparo || '—'}</Typography> },
         {
-            key: 'tempo', label: 'Enviado em', minWidth: 130,
+            key: 'tempo', label: 'Enviado em', minWidth: 130, ordenar: (m) => paraData(m.date)?.getTime() || 0,
             render: (m) => {
                 const retornou = m.status === 'devolvidaDeReparo';
                 const dias = diasDesde(m.date, retornou ? (paraData(m.returned_date) || agora) : agora);
                 return (
                     <Box>
-                        <Typography variant="body2" sx={{ fontWeight: 600 }}>{fmtData(m.date)}</Typography>
-                        <Typography variant="caption" sx={{ fontWeight: 700, color: corIdade(theme, dias, retornou) }}>{retornou ? `voltou ${fmtData(m.returned_date)}` : `há ${dias} dia(s)`}</Typography>
+                        <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>{fmtData(m.date)}</Typography>
+                        <Typography variant="caption" sx={{ fontWeight: 700, color: corIdade(theme, dias, retornou) }}>{retornou ? `voltou em ${fmtData(m.returned_date)}` : `há ${dias} dia(s)`}</Typography>
                     </Box>
                 );
             },
         },
-        { key: 'status', label: 'Situação', minWidth: 130, render: (m) => <StatusChip mov={m} /> },
+        { key: 'status', label: 'Situação', minWidth: 130, render: (m) => <StatusRotulo mov={m} /> },
         {
             key: 'acoes', label: '', align: 'right', width: 150,
             render: (m) => (
                 <Box sx={{ display: 'flex', gap: 0.25, justifyContent: 'flex-end' }} onClick={(e) => e.stopPropagation()}>
                     <Tooltip title="Anexos / comprovantes">
-                        <IconButton size="small" color="primary" onClick={() => setAnexosMov(m)}><Badge badgeContent={m.anexos?.length || 0} color="primary" max={99}><AttachFile fontSize="small" /></Badge></IconButton>
+                        <IconButton size="small" aria-label="Anexos e comprovantes" onClick={() => setAnexosMov(m)}><Badge badgeContent={m.anexos?.length || 0} color="primary" max={99}><AttachFile fontSize="small" /></Badge></IconButton>
                     </Tooltip>
                     {m.status === 'emReparo' && (
-                        <Tooltip title="Registrar retorno"><IconButton size="small" color="success" onClick={() => setRetornoMov(m)}><CheckCircleOutline fontSize="small" /></IconButton></Tooltip>
+                        <Tooltip title="Registrar retorno"><IconButton size="small" color="success" aria-label="Registrar retorno" onClick={() => setRetornoMov(m)}><CheckCircleOutline fontSize="small" /></IconButton></Tooltip>
                     )}
                     {isAdminGeral && (
-                        <Tooltip title="Excluir movimentação"><IconButton size="small" sx={{ color: 'error.main' }} onClick={() => setExcluindo(m)}><DeleteForever fontSize="small" /></IconButton></Tooltip>
+                        <Tooltip title="Excluir movimentação"><IconButton size="small" aria-label="Excluir movimentação" sx={{ color: 'error.main' }} onClick={() => setExcluindo(m)}><DeleteForever fontSize="small" /></IconButton></Tooltip>
                     )}
                 </Box>
             ),
         },
     ];
 
+    const filtroAtual = aba === 'emReparo' && soAntigos ? 'antigos' : aba;
+    const vazio = aba === 'emReparo' && !busca && !categoria && !soAntigos
+        ? { titulo: 'Nenhum material em reparo', descricao: 'Todos os materiais estão operacionais no momento.' }
+        : { titulo: 'Nada encontrado', descricao: 'Tente outro filtro ou outra busca.' };
+
     return (
         <Box>
-            <PageHeader
-                icon={BuildOutlined}
-                cor={theme.palette.warning.main}
-                titulo="Materiais em reparo"
-                subtitulo="Inoperantes enviados para conserto · registre o retorno quando o material voltar"
-                voltarPara="/search"
-                acoes={(
-                    <Button variant="outlined" startIcon={<FileDownloadOutlined />} disabled={linhas.length === 0} onClick={() => exportarMovimentacoes(linhas, aba === 'retornaram' ? 'reparos_retornados' : 'materiais_em_reparo')} sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2 }}>
-                        Excel
-                    </Button>
-                )}
+            <FiltroPilulas
+                rotulo="Quais reparos mostrar"
+                valor={filtroAtual}
+                onChange={(v) => (v === 'antigos' ? mudar('emReparo', 'antigos') : mudar(v))}
+                sx={{ mb: 1.5 }}
+                opcoes={[
+                    { valor: 'emReparo', label: 'Em reparo', contagem: loading ? undefined : resumo.emReparo },
+                    { valor: 'antigos', label: `Há mais de ${LIMITE_ANTIGO} dias`, contagem: loading ? undefined : resumo.antigos, cor: 'error' },
+                    { valor: 'retornaram', label: 'Retornaram', contagem: loading ? undefined : resumo.retornaram },
+                    { valor: 'todos', label: 'Todos' },
+                ]}
             />
 
-            <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' }, mb: 2.5 }}>
-                <KpiTile titulo="Em reparo" valor={resumo.emReparo} icon={BuildOutlined} cor={theme.palette.warning.main} ajuda={`${resumo.unidades} unidade(s)`} loading={loading} ativo={aba === 'emReparo' && !soAntigos} onClick={() => mudar('emReparo')} />
-                <KpiTile titulo={`Há +${LIMITE_ANTIGO} dias`} valor={resumo.antigos} icon={HistoryToggleOffOutlined} cor={theme.palette.error.main} ajuda="cobrar a empresa/oficina" loading={loading} ativo={aba === 'emReparo' && soAntigos} onClick={() => mudar('emReparo', 'antigos')} />
-                <KpiTile titulo="Retornaram" valor={resumo.retornaram} icon={TaskAltOutlined} cor={theme.palette.success.main} ajuda="voltaram ao estoque" loading={loading} ativo={aba === 'retornaram'} onClick={() => mudar('retornaram')} />
-                <KpiTile titulo="Unidades fora" valor={resumo.unidades} icon={Inventory2Outlined} cor={theme.palette.info.main} ajuda="somando todos os envios" loading={loading} />
-            </Box>
-
-            <Paper elevation={0} sx={{ borderRadius: 3, border: `1px solid ${alpha(theme.palette.divider, 1)}`, mb: 2, overflow: 'hidden' }}>
-                <Box sx={{ borderBottom: `1px solid ${alpha(theme.palette.divider, 1)}`, bgcolor: alpha(theme.palette.warning.main, theme.palette.mode === 'dark' ? 0.1 : 0.04), px: { xs: 0.5, sm: 1.5 } }}>
-                    <Tabs value={aba} onChange={(_, v) => mudar(v)} variant="scrollable" allowScrollButtonsMobile textColor="inherit"
-                        sx={{ '& .MuiTab-root': { textTransform: 'none', fontWeight: 700, minHeight: 50 }, '& .Mui-selected': { color: 'warning.dark' }, '& .MuiTabs-indicator': { height: 3, borderRadius: 3, bgcolor: 'warning.main' } }}>
-                        <Tab value="emReparo" label={`Em reparo (${resumo.emReparo})`} />
-                        <Tab value="retornaram" label={`Retornaram (${resumo.retornaram})`} />
-                        <Tab value="todos" label="Todos" />
-                    </Tabs>
+            <Box sx={{ display: 'flex', gap: 1.25, alignItems: 'center', flexWrap: 'wrap', mb: 1.5 }}>
+                <Box sx={{ flex: '1 1 280px', minWidth: 0, maxWidth: 520 }}>
+                    <CampoBusca value={busca} onChange={setBusca} placeholder="Filtrar por material, local, SEI ou motivo" />
                 </Box>
-                <Box sx={{ p: { xs: 1.25, sm: 1.75 }, display: 'flex', gap: 1.25, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <Box sx={{ flex: '1 1 280px', minWidth: 0 }}>
-                        <CampoBusca value={busca} onChange={setBusca} placeholder="Buscar por material, local, SEI, motivo ou responsável..." />
-                    </Box>
-                    {categorias.length > 0 && (
-                        <TextField select size="small" label="Categoria" value={categoria} onChange={(e) => setCategoria(e.target.value)} sx={{ minWidth: 180, '& .MuiOutlinedInput-root': { borderRadius: 2.5 } }}>
-                            <MenuItem value="">Todas</MenuItem>
-                            {categorias.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
-                        </TextField>
-                    )}
+                {categorias.length > 0 && (
+                    <TextField select size="small" label="Categoria" value={categoria} onChange={(e) => setCategoria(e.target.value)} sx={{ minWidth: 180 }}>
+                        <MenuItem value="">Todas</MenuItem>
+                        {categorias.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
+                    </TextField>
+                )}
+                <Typography variant="body2" color="text.secondary" aria-live="polite" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                    {loading ? 'Carregando...' : `${linhas.length} ${linhas.length === 1 ? 'registro' : 'registros'} · ${resumo.unidades} un. fora agora`}
+                </Typography>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, ml: 'auto' }}>
                     <ToggleButtonGroup size="small" exclusive value={visao} onChange={(_, v) => v && setVisao(v)} aria-label="Modo de exibição">
                         <ToggleButton value="cartoes" aria-label="Cartões"><Tooltip title="Cartões"><ViewModuleOutlined fontSize="small" /></Tooltip></ToggleButton>
                         <ToggleButton value="lista" aria-label="Lista"><Tooltip title="Lista"><ViewListOutlined fontSize="small" /></Tooltip></ToggleButton>
                     </ToggleButtonGroup>
-                    <Typography variant="body2" color="text.secondary" sx={{ ml: 'auto', fontWeight: 600 }}>
-                        {loading ? 'Carregando...' : `${linhas.length} registro(s)`}
-                    </Typography>
+                    <Button variant="outlined" startIcon={<FileDownloadOutlined />} disabled={linhas.length === 0} onClick={() => exportarMovimentacoes(linhas, aba === 'retornaram' ? 'reparos_retornados' : 'materiais_em_reparo')} sx={{ textTransform: 'none', fontWeight: 700 }}>
+                        Excel
+                    </Button>
                 </Box>
-            </Paper>
+            </Box>
 
             {visao === 'lista' ? (
-                <ResultList
-                    rows={linhas}
-                    columns={colunas}
-                    loading={loading}
-                    onRowClick={setDetalhe}
-                    vazio={aba === 'emReparo'
-                        ? { icon: TaskAltOutlined, titulo: 'Nenhum material em reparo', descricao: 'Todos os materiais estão operacionais no momento.', cor: theme.palette.success.main }
-                        : { titulo: 'Nada encontrado', descricao: 'Tente outro filtro ou outra busca.' }}
-                />
+                <ResultList rows={linhas} columns={colunas} loading={loading} onRowClick={setDetalhe} vazio={vazio} />
             ) : loading ? (
                 <Grid container spacing={1.5}>
                     {Array.from({ length: 6 }).map((_, i) => (
-                        <Grid item xs={12} sm={6} lg={4} xl={3} key={i}><Paper elevation={0} sx={{ height: 210, borderRadius: 3, border: `1px solid ${alpha(theme.palette.divider, 1)}` }} /></Grid>
+                        <Grid item xs={12} sm={6} lg={4} xl={3} key={i}><Skeleton variant="rounded" height={200} /></Grid>
                     ))}
                 </Grid>
             ) : linhas.length === 0 ? (
-                <Paper elevation={0} sx={{ borderRadius: 3, border: `1px solid ${alpha(theme.palette.divider, 1)}` }}>
-                    {aba === 'emReparo' && !busca && !categoria && !soAntigos
-                        ? <EstadoVazio icon={TaskAltOutlined} cor={theme.palette.success.main} titulo="Nenhum material em reparo" descricao="Todos os materiais estão operacionais no momento." />
-                        : <EstadoVazio titulo="Nada encontrado" descricao="Tente outro filtro ou outra busca." />}
-                </Paper>
+                <Paper elevation={0} sx={{ borderRadius: 1, border: '1px solid', borderColor: 'divider' }}><EstadoVazio {...vazio} /></Paper>
             ) : (
                 <>
                     <Grid container spacing={1.5}>
@@ -382,7 +352,7 @@ export default function Reparos() {
                     </Grid>
                     {linhas.length > limiteCartoes && (
                         <Box sx={{ textAlign: 'center', mt: 2 }}>
-                            <Button variant="outlined" onClick={() => setLimiteCartoes((l) => l + POR_PAGINA_CARTOES)} sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2 }}>
+                            <Button variant="outlined" onClick={() => setLimiteCartoes((l) => l + POR_PAGINA_CARTOES)} sx={{ textTransform: 'none', fontWeight: 700 }}>
                                 Mostrar mais ({linhas.length - limiteCartoes} restantes)
                             </Button>
                         </Box>
@@ -400,17 +370,15 @@ export default function Reparos() {
                     <>
                         <Button size="small" startIcon={<AttachFile />} onClick={() => setAnexosMov(detalhe)} sx={{ textTransform: 'none', fontWeight: 700 }}>Anexos ({detalhe.anexos?.length || 0})</Button>
                         {detalhe.status === 'emReparo' && (
-                            <Button size="small" variant="contained" color="success" disableElevation startIcon={<CheckCircleOutline />} onClick={() => setRetornoMov(detalhe)} sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2 }}>Registrar retorno</Button>
+                            <Button size="small" variant="contained" color="success" disableElevation startIcon={<CheckCircleOutline />} onClick={() => setRetornoMov(detalhe)} sx={{ textTransform: 'none', fontWeight: 700 }}>Registrar retorno</Button>
                         )}
                     </>
                 ) : null}
             />
 
             {/* Confirmação do retorno */}
-            <Dialog open={Boolean(retornoMov)} onClose={salvandoRetorno ? undefined : () => setRetornoMov(null)} PaperProps={{ sx: { borderRadius: 3 } }} maxWidth="xs" fullWidth>
-                <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1, fontWeight: 800 }}>
-                    <CheckCircleOutline color="success" /> Registrar retorno do reparo
-                </DialogTitle>
+            <Dialog open={Boolean(retornoMov)} onClose={salvandoRetorno ? undefined : () => setRetornoMov(null)} maxWidth="xs" fullWidth>
+                <DialogTitle sx={{ fontWeight: 700 }}>Registrar retorno do reparo</DialogTitle>
                 <DialogContent>
                     <Typography variant="body2">
                         Confirmar que <strong>{retornoMov?.quantity} un. de {retornoMov?.material_description}</strong> voltaram do reparo
@@ -420,11 +388,11 @@ export default function Reparos() {
                         O material volta ao estoque disponível e deixa de contar como inoperante.
                     </Typography>
                     {retornoMov?.material && <MaterialLocalHint materialId={retornoMov.material} titulo="Guardar em" />}
-                    {erroRetorno && <Alert severity="error" sx={{ mt: 1.5, borderRadius: 2 }}>{erroRetorno}</Alert>}
+                    {erroRetorno && <Alert severity="error" sx={{ mt: 1.5 }}>{erroRetorno}</Alert>}
                 </DialogContent>
                 <DialogActions sx={{ px: 3, pb: 2 }}>
                     <Button onClick={() => setRetornoMov(null)} disabled={salvandoRetorno} sx={{ textTransform: 'none', fontWeight: 700 }}>Cancelar</Button>
-                    <Button onClick={confirmarRetorno} disabled={salvandoRetorno} variant="contained" color="success" startIcon={<CheckCircleOutline />} sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2 }}>
+                    <Button onClick={confirmarRetorno} disabled={salvandoRetorno} variant="contained" color="success" disableElevation sx={{ textTransform: 'none', fontWeight: 700 }}>
                         {salvandoRetorno ? 'Registrando...' : 'Confirmar retorno'}
                     </Button>
                 </DialogActions>

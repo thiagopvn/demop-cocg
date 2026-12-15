@@ -1,21 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { Box, Typography, Button, IconButton, Tooltip, TextField, Menu, MenuItem, ListItemIcon, ListItemText } from '@mui/material';
 import {
-    Box, Paper, Tabs, Tab, Typography, Chip, Button, IconButton, Tooltip, TextField, Menu, MenuItem, ListItemIcon,
-    ListItemText, alpha, useTheme,
-} from '@mui/material';
-import {
-    ImportExportOutlined, MoveToInboxOutlined, OutboxOutlined, LocalShippingOutlined, ShoppingCartOutlined, DeleteForever,
-    FileDownloadOutlined, GridOnOutlined, PictureAsPdfOutlined, Refresh, EditOutlined, Save, Close,
+    DeleteForever, FileDownloadOutlined, GridOnOutlined, PictureAsPdfOutlined, Refresh, EditOutlined, Save, Close,
 } from '@mui/icons-material';
 import { collection, doc, getDocs, orderBy, query, updateDoc, where } from 'firebase/firestore';
 import db from '../../firebase/db';
 import { exportarMovimentacoes } from '../../firebase/xlsx';
 import useCurrentUser from '../../hooks/useCurrentUser';
 import { useDebounce } from '../../hooks/useDebounce';
-import { fmtData, fmtHora } from '../../utils/cautelaPrazo';
+import { fmtData, fmtHora, paraData } from '../../utils/cautelaPrazo';
 import { normalizar } from '../../components/dashboard/painelUtils';
-import { PageHeader, CampoBusca, AssinaturaChip, BotaoWhatsApp, FiltroPilulas, clamp } from '../../components/pesquisa/PesquisaUi';
+import { CampoBusca, AssinaturaRotulo, BotaoWhatsApp, FiltroPilulas, clamp } from '../../components/pesquisa/PesquisaUi';
 import ResultList from '../../components/pesquisa/ResultList';
 import MovDetalhesDrawer from '../../components/pesquisa/MovDetalhesDrawer';
 import ExcluirMovDialog from '../../components/pesquisa/ExcluirMovDialog';
@@ -51,7 +47,7 @@ function ObservacaoInline({ mov, podeEditar, onSalva }) {
                     value={texto} onChange={(e) => setTexto(e.target.value)} multiline minRows={1} maxRows={6} size="small" autoFocus fullWidth disabled={salvando}
                     placeholder="Digite a observação..."
                     onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) salvar(); if (e.key === 'Escape') setEditando(false); }}
-                    sx={{ '& .MuiOutlinedInput-root': { borderRadius: 2, fontSize: '0.8rem' } }}
+                    sx={{ '& .MuiOutlinedInput-root': { fontSize: '0.8125rem' } }}
                 />
                 <Tooltip title="Salvar (Ctrl+Enter)"><span><IconButton size="small" color="success" onClick={salvar} disabled={salvando}><Save fontSize="small" /></IconButton></span></Tooltip>
                 <Tooltip title="Cancelar (Esc)"><span><IconButton size="small" onClick={() => setEditando(false)} disabled={salvando}><Close fontSize="small" /></IconButton></span></Tooltip>
@@ -59,13 +55,13 @@ function ObservacaoInline({ mov, podeEditar, onSalva }) {
         );
     }
     return (
-        <Box sx={{ display: 'flex', gap: 0.5, alignItems: 'flex-start', '&:hover .editar': { opacity: 1 } }}>
-            <Typography variant="body2" sx={{ flex: 1, fontSize: '0.82rem', whiteSpace: 'normal', wordBreak: 'break-word', color: mov.observacoes ? 'text.primary' : 'text.disabled', fontStyle: mov.observacoes ? 'normal' : 'italic' }}>
+        <Box sx={{ display: 'flex', gap: 0.5, alignItems: 'flex-start' }}>
+            <Typography variant="body2" sx={{ flex: 1, fontSize: '0.82rem', whiteSpace: 'normal', wordBreak: 'break-word', color: mov.observacoes ? 'text.primary' : 'text.secondary' }}>
                 {mov.observacoes || 'Sem observação'}
             </Typography>
             {podeEditar && (
                 <Tooltip title="Editar observação">
-                    <IconButton className="editar" size="small" onClick={(e) => { e.stopPropagation(); setTexto(mov.observacoes || ''); setEditando(true); }} sx={{ opacity: { xs: 1, md: 0 }, transition: 'opacity 0.15s', color: 'primary.main' }}>
+                    <IconButton className="editar" size="small" onClick={(e) => { e.stopPropagation(); setTexto(mov.observacoes || ''); setEditando(true); }} aria-label="Editar observação">
                         <EditOutlined sx={{ fontSize: 16 }} />
                     </IconButton>
                 </Tooltip>
@@ -75,7 +71,6 @@ function ObservacaoInline({ mov, podeEditar, onSalva }) {
 }
 
 export default function EntradasSaidas() {
-    const theme = useTheme();
     const [params, setParams] = useSearchParams();
     const currentUser = useCurrentUser();
     const aba = params.get('aba') === 'saidas' ? 'saidas' : 'entradas';
@@ -138,25 +133,25 @@ export default function EntradasSaidas() {
     }, [lista, aba, destino, buscaDeb]);
 
     const colMaterial = {
-        key: 'material', label: 'Material', minWidth: 200,
+        key: 'material', label: 'Material', minWidth: 200, ordenar: (m) => m.material_description || '',
         render: (m) => (
             <Box>
-                <Typography variant="body2" sx={{ fontWeight: 700, ...clamp(2) }}>{m.material_description || '—'}</Typography>
+                <Typography variant="body2" sx={{ fontWeight: 600, ...clamp(2) }}>{m.material_description || '—'}</Typography>
                 {m.categoria && <Typography variant="caption" color="text.secondary">{m.categoria}</Typography>}
             </Box>
         ),
     };
-    const colQtd = { key: 'qtd', label: 'Qtd', align: 'center', width: 70, render: (m) => <Chip size="small" label={m.quantity ?? '—'} sx={{ fontWeight: 800, minWidth: 44 }} color={aba === 'entradas' ? 'info' : 'secondary'} /> };
+    const colQtd = { key: 'qtd', label: 'Qtd', align: 'right', width: 70, ordenar: (m) => Number(m.quantity) || 0, render: (m) => <Typography variant="body2" sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{m.quantity ?? '—'}</Typography> };
     const colData = {
-        key: 'data', label: 'Data', minWidth: 110,
-        render: (m) => <Typography variant="body2" sx={{ fontWeight: 600 }}>{fmtData(m.date)} <Box component="span" sx={{ color: 'text.secondary', fontWeight: 400, fontSize: '0.75rem' }}>{fmtHora(m.date)}</Box></Typography>,
+        key: 'data', label: 'Data', minWidth: 130, ordenar: (m) => paraData(m.date)?.getTime() || 0,
+        render: (m) => <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>{fmtData(m.date)} <Box component="span" sx={{ color: 'text.secondary', fontSize: '0.75rem' }}>{fmtHora(m.date)}</Box></Typography>,
     };
     const colPor = { key: 'por', label: 'Registrada por', minWidth: 130, render: (m) => <Typography variant="caption" color="text.secondary">{m.sender_name || '—'}</Typography> };
     const colAcoes = isAdminGeral ? [{
         key: 'acoes', label: '', align: 'right', width: 60,
         render: (m) => (
             <Tooltip title="Excluir movimentação">
-                <IconButton size="small" sx={{ color: 'error.main' }} onClick={(e) => { e.stopPropagation(); setExcluindo(m); }}><DeleteForever fontSize="small" /></IconButton>
+                <IconButton size="small" aria-label="Excluir movimentação" sx={{ color: 'error.main' }} onClick={(e) => { e.stopPropagation(); setExcluindo(m); }}><DeleteForever fontSize="small" /></IconButton>
             </Tooltip>
         ),
     }] : [];
@@ -167,9 +162,7 @@ export default function EntradasSaidas() {
             colMaterial, colQtd,
             {
                 key: 'destino', label: 'Destino', minWidth: 160,
-                render: (m) => (m.subtype === 'viatura'
-                    ? <Chip size="small" variant="outlined" color="info" icon={<LocalShippingOutlined sx={{ fontSize: '1rem !important' }} />} label={m.viatura_description || 'Viatura'} sx={{ fontWeight: 600, maxWidth: 240 }} />
-                    : <Chip size="small" variant="outlined" icon={<ShoppingCartOutlined sx={{ fontSize: '1rem !important' }} />} label={m.subtype === 'consumo' ? 'Consumo' : 'Saída'} sx={{ fontWeight: 600 }} />),
+                render: (m) => <Typography variant="body2" sx={clamp(2)}>{m.subtype === 'viatura' ? (m.viatura_description || 'Viatura') : m.subtype === 'consumo' ? 'Consumo' : 'Saída'}</Typography>,
             },
             {
                 key: 'militar', label: 'Responsável', minWidth: 160,
@@ -180,7 +173,7 @@ export default function EntradasSaidas() {
                     </Box>
                 ),
             },
-            { key: 'assin', label: 'Assinatura', minWidth: 130, render: (m) => (m.signed === undefined ? '—' : <AssinaturaChip signed={m.signed} />) },
+            { key: 'assin', label: 'Assinatura', minWidth: 130, render: (m) => (m.signed === undefined ? '—' : <AssinaturaRotulo signed={m.signed} />) },
             colData, colPor, ...colAcoes,
         ];
 
@@ -188,63 +181,54 @@ export default function EntradasSaidas() {
 
     return (
         <Box>
-            <PageHeader
-                icon={ImportExportOutlined}
-                cor={theme.palette.info.main}
-                titulo="Entradas e saídas"
-                subtitulo="Entradas no estoque e saídas por consumo ou para viatura"
-                voltarPara="/search"
-                acoes={(
-                    <Button variant="outlined" startIcon={<FileDownloadOutlined />} onClick={(e) => setMenuExportar(e.currentTarget)} sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2 }}>
-                        Exportar
-                    </Button>
-                )}
+            <FiltroPilulas
+                rotulo="Entradas ou saídas"
+                valor={aba}
+                onChange={mudarAba}
+                sx={{ mb: 1.5 }}
+                opcoes={[
+                    { valor: 'entradas', label: 'Entradas', contagem: dados.entradas ? dados.entradas.length : undefined },
+                    { valor: 'saidas', label: 'Saídas', contagem: dados.saidas ? dados.saidas.length : undefined },
+                ]}
             />
 
-            <Paper elevation={0} sx={{ borderRadius: 3, border: `1px solid ${alpha(theme.palette.divider, 1)}`, mb: 2, overflow: 'hidden' }}>
-                <Box sx={{ borderBottom: `1px solid ${alpha(theme.palette.divider, 1)}`, bgcolor: alpha(theme.palette.info.main, theme.palette.mode === 'dark' ? 0.1 : 0.04), px: { xs: 0.5, sm: 1.5 } }}>
-                    <Tabs value={aba} onChange={(_, v) => mudarAba(v)} sx={{ '& .MuiTab-root': { textTransform: 'none', fontWeight: 700, minHeight: 50 }, '& .MuiTabs-indicator': { height: 3, borderRadius: 3 } }}>
-                        <Tab value="entradas" icon={<MoveToInboxOutlined sx={{ fontSize: 20 }} />} iconPosition="start" label={`Entradas${dados.entradas ? ` (${dados.entradas.length})` : ''}`} />
-                        <Tab value="saidas" icon={<OutboxOutlined sx={{ fontSize: 20 }} />} iconPosition="start" label={`Saídas${dados.saidas ? ` (${dados.saidas.length})` : ''}`} />
-                    </Tabs>
+            <Box sx={{ display: 'flex', gap: 1.25, alignItems: 'center', flexWrap: 'wrap', mb: 1.5 }}>
+                <Box sx={{ flex: '1 1 280px', minWidth: 0, maxWidth: 520 }}>
+                    <CampoBusca value={busca} onChange={setBusca} placeholder={aba === 'entradas' ? 'Filtrar por material, observação ou quem registrou' : 'Filtrar por material, viatura ou responsável'} />
                 </Box>
-                <Box sx={{ p: { xs: 1.25, sm: 1.75 }, display: 'flex', flexDirection: 'column', gap: 1.25 }}>
-                    <Box sx={{ display: 'flex', gap: 1.25, alignItems: 'center', flexWrap: 'wrap' }}>
-                        <Box sx={{ flex: '1 1 280px', minWidth: 0 }}>
-                            <CampoBusca value={busca} onChange={setBusca} placeholder={aba === 'entradas' ? 'Buscar por material, observação ou quem registrou...' : 'Buscar por material, viatura, responsável...'} />
-                        </Box>
-                        <Tooltip title="Recarregar"><span><IconButton onClick={() => carregar(aba)} disabled={carregando} aria-label="Recarregar"><Refresh /></IconButton></span></Tooltip>
-                        <Typography variant="body2" color="text.secondary" sx={{ ml: 'auto', fontWeight: 600 }}>{carregando || lista === null ? 'Carregando...' : `${linhas.length} registro(s)`}</Typography>
-                    </Box>
-                    {aba === 'saidas' && (
-                        <FiltroPilulas
-                            valor={destino}
-                            onChange={setDestino}
-                            opcoes={[
-                                { valor: 'todos', label: 'Todas', contagem: contagemDestino.todos },
-                                { valor: 'viatura', label: 'Para viatura', contagem: contagemDestino.viatura, cor: 'info' },
-                                { valor: 'consumo', label: 'Consumo', contagem: contagemDestino.consumo, cor: 'secondary' },
-                            ]}
-                        />
-                    )}
+                {aba === 'saidas' && (
+                    <TextField select size="small" label="Destino" value={destino} onChange={(e) => setDestino(e.target.value)} sx={{ minWidth: 190 }}>
+                        <MenuItem value="todos">Todos ({contagemDestino.todos})</MenuItem>
+                        <MenuItem value="viatura">Para viatura ({contagemDestino.viatura})</MenuItem>
+                        <MenuItem value="consumo">Consumo ({contagemDestino.consumo})</MenuItem>
+                    </TextField>
+                )}
+                <Typography variant="body2" color="text.secondary" aria-live="polite" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                    {carregando || lista === null ? 'Carregando...' : `${linhas.length} ${linhas.length === 1 ? 'registro' : 'registros'}`}
+                </Typography>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, ml: 'auto' }}>
+                    <Tooltip title="Recarregar a lista"><span><IconButton onClick={() => carregar(aba)} disabled={carregando} aria-label="Recarregar a lista"><Refresh /></IconButton></span></Tooltip>
+                    <Button variant="outlined" startIcon={<FileDownloadOutlined />} onClick={(e) => setMenuExportar(e.currentTarget)} sx={{ textTransform: 'none', fontWeight: 700 }}>
+                        Exportar
+                    </Button>
                 </Box>
-            </Paper>
+            </Box>
 
             <ResultList
                 rows={linhas}
                 columns={colunas}
                 loading={carregando || lista === null}
                 onRowClick={setDetalhe}
-                vazio={{ titulo: aba === 'entradas' ? 'Nenhuma entrada encontrada' : 'Nenhuma saída encontrada', descricao: busca ? 'Nada bate com a busca.' : 'Não há registros.' }}
+                vazio={{ titulo: aba === 'entradas' ? 'Nenhuma entrada encontrada' : 'Nenhuma saída encontrada', descricao: busca ? 'Nada bate com o filtro. Tente outra palavra.' : 'Não há registros.' }}
             />
 
             <Menu anchorEl={menuExportar} open={Boolean(menuExportar)} onClose={() => setMenuExportar(null)}>
                 <MenuItem disabled={linhas.length === 0} onClick={() => { setMenuExportar(null); exportarMovimentacoes(linhas, aba === 'entradas' ? 'movimentacoes_entradas' : 'movimentacoes_saidas'); }}>
-                    <ListItemIcon><GridOnOutlined fontSize="small" color="success" /></ListItemIcon>
+                    <ListItemIcon><GridOnOutlined fontSize="small" /></ListItemIcon>
                     <ListItemText primary="Planilha Excel" secondary={`${linhas.length} registro(s) da lista atual`} />
                 </MenuItem>
                 <MenuItem onClick={() => { setMenuExportar(null); setPdfAberto(true); }}>
-                    <ListItemIcon><PictureAsPdfOutlined fontSize="small" color="error" /></ListItemIcon>
+                    <ListItemIcon><PictureAsPdfOutlined fontSize="small" /></ListItemIcon>
                     <ListItemText primary="Relatório em PDF" secondary="Por período e tipos de movimentação" />
                 </MenuItem>
             </Menu>

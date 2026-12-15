@@ -40,7 +40,8 @@ import {
     FormControl,
     Select,
     InputLabel,
-    ListSubheader
+    ListSubheader,
+    ButtonBase
 } from '@mui/material';
 import {
     Add,
@@ -99,8 +100,10 @@ import { logAudit } from '../../firebase/auditLog';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { findDuplicateGroups } from '../../utils/materialSimilarity';
 import { useLocaisArmazenamento, useAlocacoesLocais } from '../../hooks/useLocais';
-import { resumirLocalizacao, alocacaoComoLocal, ordenarLocais, normalizarTexto, removerAlocacoesDoMaterial } from '../../services/localizacaoService';
-import LocalChip, { TipoLocalIcon } from '../../components/locais/LocalChip';
+import { resumirLocalizacao, alocacaoComoLocal, ordenarLocais, normalizarTexto, removerAlocacoesDoMaterial, descreverNoLocal, descreverAlocacoes } from '../../services/localizacaoService';
+import { conferirMateriais } from '../../services/conferenciaService';
+import ConferenciaInfo from '../../components/material/ConferenciaInfo';
+import { TipoLocalIcon } from '../../components/locais/LocalChip';
 import BuscaPorFoto from '../../components/BuscaPorFoto';
 import CargaBadge from '../../components/CargaBadge';
 import { controlaCarga, resumoCarga, totalizarCarga, CORES_CARGA } from '../../utils/carga';
@@ -844,18 +847,13 @@ const Material = () => {
     const handleConferirSelecionados = useCallback(async () => {
         if (selectedForConference.size === 0) return;
         try {
-            const promises = [...selectedForConference].map(materialId =>
-                updateDoc(doc(db, 'materials', materialId), {
-                    ultima_conferencia: serverTimestamp(),
-                    conferido_por: loggedUserName,
-                })
-            );
-            await Promise.all(promises);
-            setSnackbar({
-                open: true,
-                message: `${selectedForConference.size} materia${selectedForConference.size !== 1 ? 'is' : 'l'} conferido${selectedForConference.size !== 1 ? 's' : ''} com sucesso!`,
-                severity: 'success',
-            });
+            // Vale para o cadastro e para as viaturas em que o material está
+            const r = await conferirMateriais([...selectedForConference], { userId: loggedUserId, userName: loggedUserName });
+            const feito = `${r.materiais} ${r.materiais === 1 ? 'material conferido' : 'materiais conferidos'}.`;
+            const nasViaturas = r.falhaViaturas
+                ? ' Não foi possível registrar a conferência nas viaturas: confira de novo para repetir.'
+                : r.emViaturas > 0 ? ` A conferência também foi registrada nas viaturas em que ${r.materiais === 1 ? 'ele está' : 'eles estão'}.` : '';
+            setSnackbar({ open: true, message: feito + nasViaturas, severity: r.falhaViaturas ? 'warning' : 'success' });
             setSelectedForConference(new Set());
             setConferenceMode(false);
         } catch (error) {
@@ -866,7 +864,7 @@ const Material = () => {
                 severity: 'error',
             });
         }
-    }, [selectedForConference, loggedUserName]);
+    }, [selectedForConference, loggedUserName, loggedUserId]);
 
     const handleCancelConference = useCallback(() => {
         setSelectedForConference(new Set());
@@ -962,29 +960,45 @@ const Material = () => {
             );
         }
 
+        // Uma linha por local, lida como frase: "3 na Prateleira 02"
+        const tom = theme.palette.mode === 'dark' ? 'light' : 'dark';
         return (
-            <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.4 }}>
-                <Box sx={{ display: 'flex', gap: 0.4, flexWrap: 'wrap', justifyContent: 'center' }}>
-                    {visiveis.map(a => (
-                        <LocalChip key={a.id} local={alocacaoComoLocal(a)} quantidade={a.quantidade} onClick={abrir} sx={{ height: 22, fontSize: '0.7rem' }} />
-                    ))}
-                    {extras > 0 && (
-                        <Tooltip title={ordenadas.slice(2).map(a => `${a.local_nome} ×${a.quantidade}`).join(' · ')}>
-                            <Chip label={`+${extras}`} size="small" onClick={abrir} sx={{ height: 22, fontSize: '0.7rem', fontWeight: 700, cursor: 'pointer' }} />
-                        </Tooltip>
-                    )}
-                </Box>
-                {resumo.semLocal > 0 && (
-                    <Tooltip title={`${resumo.semLocal} unidade(s) do DEMOP ainda sem local definido`}>
-                        <Chip label={`${resumo.semLocal} sem local`} size="small" color="warning" variant="outlined" onClick={abrir} sx={{ height: 18, fontSize: '0.62rem', fontWeight: 700, cursor: 'pointer' }} />
+            <ButtonBase
+                onClick={abrir}
+                aria-label={`Local no DEMOP de ${material.description}: ${descreverAlocacoes(alocs)}. Abrir para guardar ou mover.`}
+                sx={{
+                    display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-start', textAlign: 'left', gap: 0.25,
+                    px: 0.75, py: 0.5, borderRadius: 1, maxWidth: 210, '&:hover': { bgcolor: 'action.hover' },
+                    '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 1 },
+                }}
+            >
+                {visiveis.map(a => {
+                    const local = alocacaoComoLocal(a);
+                    return (
+                        <Typography key={a.id} variant="body2" sx={{ fontSize: '0.8125rem', lineHeight: 1.35, overflowWrap: 'anywhere', color: local.inoperantes ? theme.palette.error[tom] : 'text.primary' }}>
+                            <Box component="span" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{Number(a.quantidade) || 0}</Box>
+                            {descreverNoLocal(a.quantidade, local).replace(/^\d+/, '')}
+                        </Typography>
+                    );
+                })}
+                {extras > 0 && (
+                    <Tooltip title={ordenadas.slice(2).map(a => descreverNoLocal(a.quantidade, alocacaoComoLocal(a))).join(' · ')}>
+                        <Typography variant="caption" color="text.secondary" sx={{ lineHeight: 1.3 }}>e mais {extras} {extras === 1 ? 'local' : 'locais'}</Typography>
                     </Tooltip>
+                )}
+                {resumo.semLocal > 0 && (
+                    <Typography variant="caption" sx={{ lineHeight: 1.3, fontWeight: 700, color: theme.palette.warning[tom], whiteSpace: 'nowrap' }}>
+                        {resumo.semLocal} sem local
+                    </Typography>
                 )}
                 {resumo.excedente > 0 && (
-                    <Tooltip title={`${resumo.excedente} unidade(s) guardada(s) a mais do que existe no DEMOP — ajuste`}>
-                        <Chip label={`${resumo.excedente} a ajustar`} size="small" color="error" variant="outlined" onClick={abrir} sx={{ height: 18, fontSize: '0.62rem', fontWeight: 700, cursor: 'pointer' }} />
+                    <Tooltip title={`${resumo.excedente} unidade(s) guardada(s) a mais do que existe no DEMOP. Abra para ajustar.`}>
+                        <Typography variant="caption" sx={{ lineHeight: 1.3, fontWeight: 700, color: theme.palette.error[tom], whiteSpace: 'nowrap' }}>
+                            {resumo.excedente} a ajustar
+                        </Typography>
                     </Tooltip>
                 )}
-            </Box>
+            </ButtonBase>
         );
     };
 
@@ -1638,9 +1652,9 @@ const Material = () => {
                                         active={sortField === 'conferencia'}
                                         direction={sortField === 'conferencia' ? sortDirection : 'asc'}
                                         onClick={() => handleSort('conferencia')}
-                                        sx={{ color: 'white !important', '& .MuiTableSortLabel-icon': { color: 'rgba(255,255,255,0.7) !important' }, justifyContent: 'center' }}
+                                        sx={{ color: 'white !important', '& .MuiTableSortLabel-icon': { color: 'rgba(255,255,255,0.7) !important' }, justifyContent: 'center', whiteSpace: 'nowrap' }}
                                     >
-                                        Conferência
+                                        Última conferência
                                     </TableSortLabel>
                                 </TableCell>
                             </TableRow>
@@ -1756,6 +1770,8 @@ const Material = () => {
                                                 <Typography variant="body2" sx={{ fontWeight: 500, lineHeight: 1.4 }}>
                                                     {material.description}
                                                 </Typography>
+                                                {/* No celular a coluna "Conferência" não cabe: a última conferência vem aqui */}
+                                                <ConferenciaInfo material={material} linha sx={{ display: { xs: 'block', sm: 'none' }, mt: 0.25 }} />
                                             </StyledTableCell>
                                             <StyledTableCell>
                                                 <Typography variant="body2" color="text.secondary">
@@ -1997,63 +2013,7 @@ const Material = () => {
                                                 </Box>
                                             </StyledTableCell>
                                             <StyledTableCell align="center" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                                                {(() => {
-                                                    const confDate = material.ultima_conferencia?.toDate?.() || material.ultima_movimentacao?.toDate?.();
-                                                    const confPor = material.conferido_por;
-                                                    if (!confDate) {
-                                                        return (
-                                                            <Typography variant="caption" color="text.disabled">—</Typography>
-                                                        );
-                                                    }
-                                                    const diffDays = Math.floor((new Date() - confDate) / 86400000);
-                                                    const isVeryOld = diffDays > 180;
-                                                    return (
-                                                        <Tooltip
-                                                            title={confPor ? `Conferido por ${confPor}` : ''}
-                                                            arrow
-                                                            placement="top"
-                                                        >
-                                                            <Box sx={{
-                                                                display: 'flex',
-                                                                flexDirection: 'column',
-                                                                alignItems: 'center',
-                                                                gap: 0.2,
-                                                                cursor: 'default',
-                                                            }}>
-                                                                <Typography
-                                                                    variant="body2"
-                                                                    sx={{
-                                                                        fontSize: '0.78rem',
-                                                                        fontWeight: 500,
-                                                                        color: isVeryOld ? 'error.main' : 'text.primary',
-                                                                        whiteSpace: 'nowrap',
-                                                                    }}
-                                                                >
-                                                                    {confDate.toLocaleDateString('pt-BR')}
-                                                                </Typography>
-                                                                <Typography
-                                                                    variant="caption"
-                                                                    sx={{
-                                                                        fontSize: '0.7rem',
-                                                                        color: isVeryOld ? 'error.main' : 'text.secondary',
-                                                                    }}
-                                                                >
-                                                                    {confDate.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
-                                                                    {confPor ? ` · ${confPor}` : ''}
-                                                                </Typography>
-                                                                {isVeryOld && (
-                                                                    <Chip
-                                                                        label="+6 meses"
-                                                                        size="small"
-                                                                        color="error"
-                                                                        variant="outlined"
-                                                                        sx={{ height: 18, fontSize: '0.6rem', mt: 0.2 }}
-                                                                    />
-                                                                )}
-                                                            </Box>
-                                                        </Tooltip>
-                                                    );
-                                                })()}
+                                                <ConferenciaInfo material={material} />
                                             </StyledTableCell>
                                         </StyledTableRow>
                                 ))
@@ -2112,6 +2072,7 @@ const Material = () => {
                         material={materials.find(m => m.id === localDialogMaterial.id) || localDialogMaterial}
                         loggedUserId={loggedUserId}
                         loggedUserName={loggedUserName}
+                        onGuardado={(message) => setSnackbar({ open: true, message, severity: 'success' })}
                     />
                 )}
 

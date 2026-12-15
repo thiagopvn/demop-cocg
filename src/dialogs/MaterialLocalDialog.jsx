@@ -1,123 +1,78 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-    Dialog,
-    DialogTitle,
-    DialogContent,
-    DialogActions,
-    Box,
-    Typography,
-    Button,
-    IconButton,
-    TextField,
-    Autocomplete,
-    Chip,
-    Alert,
-    Collapse,
-    Divider,
-    Tooltip,
-    CircularProgress,
-    alpha,
-    useTheme,
-    useMediaQuery,
+    Dialog, DialogTitle, DialogContent, DialogActions, Box, Typography, Button, IconButton, TextField, Alert,
+    Collapse, Tooltip, CircularProgress, useTheme, useMediaQuery,
 } from '@mui/material';
-import {
-    Warehouse,
-    Add,
-    Remove,
-    Delete,
-    SwapHoriz,
-    DirectionsCar,
-    Close,
-    AutoFixHigh,
-    ReportProblem,
-    Check,
-    Inventory,
-    PlaylistAdd,
-} from '@mui/icons-material';
+import { Add, Remove, Close, DeleteOutline } from '@mui/icons-material';
 import { useLocaisArmazenamento, useAlocacoesDoMaterial } from '../hooks/useLocais';
 import {
-    resumirLocalizacao,
-    alocacaoComoLocal,
-    ordenarLocais,
-    definirQuantidadeNoLocal,
-    guardarNoLocal,
-    calcularEntradaAoGuardar,
-    moverEntreLocais,
-    ajustarExcedente,
-    sincronizarInoperantesNoLocal,
-    getTipoInfo,
+    resumirLocalizacao, alocacaoComoLocal, ordenarLocais, definirQuantidadeNoLocal, guardarNoLocal, planejarGuarda,
+    resolverOrigem, ORIGEM_NOVAS, moverEntreLocais, ajustarExcedente, sincronizarInoperantesNoLocal, preposicaoLocal,
 } from '../services/localizacaoService';
-import LocalChip, { TipoLocalIcon } from '../components/locais/LocalChip';
+import EscolherLocal from '../components/locais/EscolherLocal';
+import OrigemUnidades from '../components/locais/OrigemUnidades';
 import QuantidadeField from '../components/QuantidadeField';
+import { Resumo } from '../components/pesquisa/PesquisaUi';
 import { descreverInoperanciaPeloLocal } from '../services/inoperanciaService';
 
-const Tile = ({ label, value, color, icon, destaque }) => (
-    <Box
-        sx={{
-            flex: 1,
-            minWidth: 0,
-            p: 1.25,
-            borderRadius: 2,
-            bgcolor: (t) => alpha(color || t.palette.primary.main, destaque ? 0.12 : 0.06),
-            border: (t) => `1px solid ${alpha(color || t.palette.primary.main, destaque ? 0.4 : 0.12)}`,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: 0.25,
-        }}
-    >
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, color }}>
-            {icon}
-            <Typography variant="h6" sx={{ fontWeight: 800, lineHeight: 1.1, color }}>
-                {value}
-            </Typography>
-        </Box>
-        <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600, textAlign: 'center', lineHeight: 1.2 }}>
-            {label}
-        </Typography>
-    </Box>
+const unidades = (n) => `${n} ${n === 1 ? 'unidade' : 'unidades'}`;
+const juntar = (...partes) => partes.filter(Boolean).join(' ');
+const frase = (texto) => (texto ? `${texto.charAt(0).toUpperCase()}${texto.slice(1)}.` : null);
+
+const Titulo = ({ children, sx }) => (
+    <Typography variant="subtitle2" component="h3" sx={{ fontWeight: 700, mb: 1, ...sx }}>{children}</Typography>
 );
 
 /**
- * Gerencia em quais locais do DEMOP um material fica guardado.
- * Tudo em tempo real: a lista reflete a colecao material_locais assim que grava.
+ * Onde um material fica guardado no DEMOP.
+ *
+ * A tarefa principal vem primeiro: escolher o local (dois toques: tipo e número), a quantidade e
+ * guardar. Se a quantidade passa do que está sem local, a janela pergunta de onde saem as
+ * unidades — de outro local (o estoque não muda) ou se são unidades novas (o estoque sobe).
+ * Ao guardar ou mover, a janela fecha e a tela mostra a confirmação (`onGuardado`).
+ * Embaixo, "Onde está hoje" permite ajustar, mover e tirar.
+ * Tudo em tempo real: a lista reflete a coleção material_locais assim que grava.
+ *
+ * @param onGuardado (mensagem) => void — chamada quando guarda/move com sucesso; a janela fecha em seguida.
+ *                   Sem ela, a confirmação aparece dentro da própria janela.
  */
-export default function MaterialLocalDialog({ open, onClose, material, loggedUserId, loggedUserName }) {
+export default function MaterialLocalDialog({ open, onClose, material, loggedUserId, loggedUserName, onGuardado }) {
     const theme = useTheme();
     const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
-    const { locais, localInoperantes, loading: loadingLocais } = useLocaisArmazenamento();
+    const tom = theme.palette.mode === 'dark' ? 'light' : 'dark';
+    const { locais, tipos, localInoperantes, loading: loadingLocais } = useLocaisArmazenamento();
     const { alocacoes, loading: loadingAloc } = useAlocacoesDoMaterial(open ? material?.id : null);
 
     const [novoLocal, setNovoLocal] = useState(null);
     const [novaQtd, setNovaQtd] = useState(1);
+    const [origem, setOrigem] = useState(null);
     const [busy, setBusy] = useState(false);
     const [msg, setMsg] = useState(null);
     const [moverDe, setMoverDe] = useState(null);
     const [moverPara, setMoverPara] = useState(null);
     const [moverQtd, setMoverQtd] = useState(1);
     const [qtdEdicao, setQtdEdicao] = useState({});
+    const formRef = useRef(null);
 
     const resumo = useMemo(() => resumirLocalizacao(material || {}, alocacoes), [material, alocacoes]);
     const ordenadas = useMemo(
-        () => [...alocacoes].sort((a, b) => ordenarLocais(alocacaoComoLocal(a), alocacaoComoLocal(b))),
+        () => [...alocacoes].filter((a) => (Number(a.quantidade) || 0) > 0).sort((a, b) => ordenarLocais(alocacaoComoLocal(a), alocacaoComoLocal(b))),
         [alocacoes]
     );
-    const qtdNoInop = useMemo(() => {
-        if (!localInoperantes) return 0;
-        const a = alocacoes.find(x => x.local_id === localInoperantes.id);
-        return a ? Number(a.quantidade) || 0 : 0;
-    }, [alocacoes, localInoperantes]);
+    const quantidades = useMemo(() => new Map(alocacoes.map((a) => [a.local_id, Number(a.quantidade) || 0])), [alocacoes]);
+    const qtdNoInop = localInoperantes ? quantidades.get(localInoperantes.id) || 0 : 0;
     const inopFaltando = localInoperantes ? Math.max(0, Math.min(resumo.inoperantes, resumo.unidadesDemop) - qtdNoInop) : 0;
-    // Quantas unidades da quantidade digitada passam do que ha sem local: viram entrada no estoque.
-    const entradaPrevista = useMemo(
-        () => calcularEntradaAoGuardar(material || {}, alocacoes, novaQtd),
-        [material, alocacoes, novaQtd]
-    );
     const totalAtual = resumo.unidadesDemop + resumo.emViatura;
+
+    // De onde saem as unidades a guardar: as sem local primeiro; o que faltar, de outro local ou novas
+    const plano = useMemo(() => planejarGuarda(material || {}, alocacoes, novaQtd, novoLocal?.id), [material, alocacoes, novaQtd, novoLocal?.id]);
+    const origemEfetiva = resolverOrigem(plano, origem);
+    const somaAoEstoque = plano.falta > 0 && origemEfetiva === ORIGEM_NOVAS;
 
     useEffect(() => {
         if (!open) return;
         setNovoLocal(null);
+        setOrigem(null);
         setMsg(null);
         setMoverDe(null);
         setMoverPara(null);
@@ -129,34 +84,66 @@ export default function MaterialLocalDialog({ open, onClose, material, loggedUse
     }, [resumo.semLocal]);
 
     const user = { userId: loggedUserId, userName: loggedUserName };
+    const nome = material?.description || 'material';
+
+    /** Ajustes dentro da janela (mais 1, tirar, corrigir): a janela continua aberta. */
     const executar = async (fn, sucesso) => {
         setBusy(true);
         setMsg(null);
         try {
             const r = await fn();
             if (sucesso) setMsg({ tipo: 'success', texto: typeof sucesso === 'function' ? sucesso(r) : sucesso });
+            return true;
         } catch (e) {
             console.error(e);
-            setMsg({ tipo: 'error', texto: e?.message || 'Não foi possível salvar. Tente novamente.' });
+            setMsg({ tipo: 'error', texto: e?.message || 'Não foi possível salvar. Confira a conexão e tente de novo.' });
+            return false;
         } finally {
             setBusy(false);
         }
     };
 
-    const handleAdicionar = () => {
+    /** Guardar e mover: deu certo, a janela fecha e a tela mostra a confirmação. */
+    const concluir = async (fn, sucesso) => {
+        setBusy(true);
+        setMsg(null);
+        try {
+            const r = await fn();
+            const texto = sucesso(r);
+            setBusy(false);
+            if (onGuardado) {
+                onGuardado(texto);
+                onClose();
+            } else {
+                setMsg({ tipo: 'success', texto });
+                setNovoLocal(null);
+                setOrigem(null);
+                setMoverDe(null);
+                setMoverPara(null);
+            }
+        } catch (e) {
+            console.error(e);
+            setBusy(false);
+            setMsg({ tipo: 'error', texto: e?.message || 'Não foi possível salvar. Confira a conexão e tente de novo.' });
+        }
+    };
+
+    const handleGuardar = () => {
         if (!novoLocal) return;
         const qtd = Math.max(0, Math.floor(Number(novaQtd) || 0));
         if (qtd <= 0) return setMsg({ tipo: 'warning', texto: 'Informe uma quantidade maior que zero.' });
-        // Acima do que ha sem local, a diferenca sobe o quantitativo do material (guardarNoLocal
-        // cuida disso) — sem obrigar a editar o material antes.
-        executar(
-            () => guardarNoLocal({ material, local: novoLocal, quantidade: qtd, ...user }),
-            (r) => [
-                `${qtd} un. guardada(s) em ${novoLocal.nome}.`,
-                r?.entrada > 0 ? `Quantitativo atualizado: total ${r.totalAntes} → ${r.totalDepois}.` : null,
-                descreverInoperanciaPeloLocal(r?.inoperancia),
-            ].filter(Boolean).join(' · ')
-        ).then(() => setNovoLocal(null));
+        if (plano.falta > 0 && !origemEfetiva) return setMsg({ tipo: 'warning', texto: 'Escolha de onde saem as unidades.' });
+        const destino = novoLocal;
+        const origemLocal = plano.falta > 0 && origemEfetiva !== ORIGEM_NOVAS ? plano.fontes.find((f) => f.local.id === origemEfetiva)?.local : undefined;
+        concluir(
+            () => guardarNoLocal({ material, local: destino, quantidade: qtd, origemLocal, permitirEntrada: somaAoEstoque, ...user }),
+            (r) => juntar(
+                `${unidades(qtd)} de ${nome} ${qtd === 1 ? 'guardada' : 'guardadas'} ${preposicaoLocal(destino)} ${destino.nome}.`,
+                r?.movidas > 0 ? `${r.movidas === 1 ? 'Saiu 1' : `Saíram ${r.movidas}`} de ${r.origem}.` : null,
+                r?.entrada > 0 ? `Total do material: ${r.totalAntes} → ${r.totalDepois}.` : null,
+                frase(descreverInoperanciaPeloLocal(r?.inoperancia)),
+            )
+        );
     };
 
     const handleSetQtd = (aloc, valor) => {
@@ -165,13 +152,24 @@ export default function MaterialLocalDialog({ open, onClose, material, loggedUse
         if (nova === atual) return;
         const outras = resumo.alocadas - atual;
         if (outras + nova > resumo.unidadesDemop) {
-            return setMsg({ tipo: 'warning', texto: `Máximo neste local: ${Math.max(0, resumo.unidadesDemop - outras)} (o DEMOP tem ${resumo.unidadesDemop} unidade(s) deste material). Para dar entrada de unidades novas, use "Guardar em um local" abaixo.` });
+            return setMsg({ tipo: 'warning', texto: `O máximo aqui é ${Math.max(0, resumo.unidadesDemop - outras)}: o DEMOP tem ${unidades(resumo.unidadesDemop)} deste material. Para pôr mais, use "Guardar em" acima: dá para tirar de outro local ou dizer que são unidades novas.` });
         }
         const local = alocacaoComoLocal(aloc);
         executar(
             () => definirQuantidadeNoLocal({ material, local, quantidade: nova, ...user }),
-            (r) => [nova === 0 ? `Removido de ${local.nome}.` : `${local.nome}: ${nova} un.`, descreverInoperanciaPeloLocal(r?.inoperancia)].filter(Boolean).join(' · ')
+            (r) => juntar(nova === 0 ? `Tirado de ${local.nome}.` : `${local.nome}: ${unidades(nova)}.`, frase(descreverInoperanciaPeloLocal(r?.inoperancia)))
         );
+    };
+
+    /** "+" de uma linha: com unidade sem local, guarda direto; sem, leva para o formulário, que pergunta de onde sai. */
+    const maisUm = (aloc, qtd) => {
+        if (resumo.semLocal > 0) return handleSetQtd(aloc, qtd + 1);
+        setNovoLocal(locais.find((l) => l.id === aloc.local_id) || alocacaoComoLocal(aloc));
+        setNovaQtd(1);
+        setOrigem(null);
+        setMoverDe(null);
+        setMsg(null);
+        formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
 
     const handleMover = () => {
@@ -179,105 +177,77 @@ export default function MaterialLocalDialog({ open, onClose, material, loggedUse
         const qtd = Math.max(0, Math.floor(Number(moverQtd) || 0));
         if (qtd <= 0) return;
         const deLocal = alocacaoComoLocal(moverDe);
-        executar(
-            () => moverEntreLocais({ material, deLocal, paraLocal: moverPara, quantidade: qtd, ...user }),
-            (r) => [`${qtd} un. movida(s) de ${deLocal.nome} para ${moverPara.nome}.`, descreverInoperanciaPeloLocal(r?.inoperancia)].filter(Boolean).join(' · ')
-        ).then(() => { setMoverDe(null); setMoverPara(null); });
+        const para = moverPara;
+        concluir(
+            async () => {
+                const r = await moverEntreLocais({ material, deLocal, paraLocal: para, quantidade: qtd, ...user });
+                if (!r) throw new Error(`${deLocal.nome} não tem mais unidades deste material. Confira e tente de novo.`);
+                return r;
+            },
+            (r) => juntar(`${unidades(r.movidas)} de ${nome} ${r.movidas === 1 ? 'movida' : 'movidas'} de ${deLocal.nome} para ${para.nome}.`, frase(descreverInoperanciaPeloLocal(r.inoperancia)))
+        );
     };
 
     const handleAjustar = () => executar(
         () => ajustarExcedente({ material, alocacoes, ...user }),
-        (r) => `${r.ajustadas} un. retirada(s) dos locais para bater com o estoque do DEMOP.`
+        (r) => `${unidades(r.ajustadas)} ${r.ajustadas === 1 ? 'tirada' : 'tiradas'} dos locais para bater com o estoque do DEMOP.`
     );
 
     const handleLevarInoperantes = () => executar(
         () => sincronizarInoperantesNoLocal({ material, delta: inopFaltando, ...user }),
-        (r) => r ? `${r.movidas} un. inoperante(s) levada(s) para ${localInoperantes.nome}.` : 'Nada a mover.'
+        (r) => (r ? `${unidades(r.movidas)} inoperante(s) levada(s) para ${localInoperantes.nome}.` : 'Nada a mover.')
     );
 
     const abrirMover = (aloc) => {
-        setMoverDe(prev => (prev?.id === aloc.id ? null : aloc));
+        setMoverDe((prev) => (prev?.id === aloc.id ? null : aloc));
         setMoverPara(null);
         setMoverQtd(Number(aloc.quantidade) || 1);
     };
 
     const loading = loadingLocais || loadingAloc;
     const semLocais = !loadingLocais && locais.length === 0;
-
-    const renderOption = (props, option) => {
-        const { key, ...rest } = props;
-        const info = getTipoInfo(option.tipo, option.tipo_label);
-        return (
-            <li key={key} {...rest}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, width: '100%', minWidth: 0 }}>
-                    <TipoLocalIcon tipo={option.tipo} sx={{ fontSize: 18, color: info.cor, flexShrink: 0 }} />
-                    <Box sx={{ flex: 1, minWidth: 0 }}>
-                        <Typography variant="body2" sx={{ fontWeight: 600, lineHeight: 1.3 }}>{option.nome}</Typography>
-                        {option.observacao && (
-                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.2, wordBreak: 'break-word' }}>{option.observacao}</Typography>
-                        )}
-                    </Box>
-                    {option.inoperantes && <Chip label="inoperantes" size="small" color="error" variant="outlined" sx={{ height: 18, fontSize: '0.6rem', flexShrink: 0 }} />}
-                </Box>
-            </li>
-        );
-    };
+    const podeGuardar = !busy && Boolean(novoLocal) && Number(novaQtd) > 0 && (plano.falta === 0 || Boolean(origemEfetiva));
+    const rotuloGuardar = !novoLocal
+        ? 'Escolha o local'
+        : somaAoEstoque
+            ? `Guardar e somar ${plano.falta} ao estoque`
+            : `Guardar ${preposicaoLocal(novoLocal)} ${novoLocal.nome}`;
+    const botaoIcone = { width: 40, height: 40 };
 
     return (
-        <Dialog
-            open={open}
-            onClose={busy ? undefined : onClose}
-            maxWidth="sm"
-            fullWidth
-            fullScreen={isMobile}
-            PaperProps={{ sx: { borderRadius: isMobile ? 0 : 3, overflow: 'hidden' } }}
-        >
-            <DialogTitle
-                sx={{
-                    background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.primary.dark} 100%)`,
-                    color: 'white',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 1.5,
-                    py: 2,
-                }}
-            >
-                <Box sx={{ p: 1, borderRadius: 2, bgcolor: alpha('#fff', 0.15), display: 'flex' }}>
-                    <Warehouse />
-                </Box>
+        <Dialog open={open} onClose={busy ? undefined : onClose} maxWidth="sm" fullWidth fullScreen={isMobile} aria-labelledby="local-demop-titulo">
+            <DialogTitle component="div" sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, pb: 1.5, borderBottom: '1px solid', borderColor: 'divider' }}>
                 <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <Typography variant="subtitle1" sx={{ fontWeight: 700, lineHeight: 1.2 }}>
+                    <Typography id="local-demop-titulo" variant="h6" component="h2" sx={{ fontWeight: 700, lineHeight: 1.25 }}>
                         Local no DEMOP
                     </Typography>
-                    <Typography variant="body2" sx={{ opacity: 0.85 }} noWrap>
+                    <Typography variant="body2" color="text.secondary" sx={{ overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', wordBreak: 'break-word' }}>
                         {material?.description}
                     </Typography>
                 </Box>
-                <IconButton onClick={onClose} disabled={busy} sx={{ color: 'white' }} size="small">
+                <IconButton onClick={onClose} disabled={busy} aria-label="Fechar" edge="end" sx={{ mt: -0.5 }}>
                     <Close />
                 </IconButton>
             </DialogTitle>
 
-            <DialogContent sx={{ p: { xs: 2, sm: 3 }, pt: { xs: 2, sm: 2.5 } }}>
-                {/* Resumo */}
-                <Box sx={{ display: 'flex', gap: 1, mb: 2, mt: 0.5 }}>
-                    <Tile label="No DEMOP" value={resumo.unidadesDemop} color={theme.palette.primary.main} icon={<Inventory sx={{ fontSize: 18 }} />} />
-                    <Tile label="Com local" value={resumo.alocadas} color={theme.palette.success.main} icon={<Check sx={{ fontSize: 18 }} />} />
-                    <Tile label="Sem local" value={resumo.semLocal} color={resumo.semLocal > 0 ? theme.palette.warning.main : theme.palette.text.secondary} destaque={resumo.semLocal > 0} icon={<ReportProblem sx={{ fontSize: 18 }} />} />
-                    <Tile label="Em viatura" value={resumo.emViatura} color={theme.palette.info.main} icon={<DirectionsCar sx={{ fontSize: 18 }} />} />
-                </Box>
+            <DialogContent sx={{ px: { xs: 2, sm: 3 }, pt: '16px !important', pb: 2 }}>
+                <Resumo
+                    sx={{ mb: 2 }}
+                    itens={[
+                        { label: 'no DEMOP', valor: resumo.unidadesDemop },
+                        { label: 'com local', valor: resumo.alocadas },
+                        { label: 'sem local', valor: resumo.semLocal, cor: theme.palette.warning[tom] },
+                        { label: 'em viatura', valor: resumo.emViatura },
+                    ]}
+                />
 
                 {resumo.excedente > 0 && (
                     <Alert
                         severity="warning"
-                        sx={{ mb: 2, borderRadius: 2, alignItems: 'center' }}
-                        action={
-                            <Button color="inherit" size="small" startIcon={<AutoFixHigh />} onClick={handleAjustar} disabled={busy} sx={{ textTransform: 'none', fontWeight: 600 }}>
-                                Ajustar
-                            </Button>
-                        }
+                        sx={{ mb: 2, alignItems: 'center' }}
+                        action={<Button color="inherit" size="small" onClick={handleAjustar} disabled={busy} sx={{ textTransform: 'none', fontWeight: 700 }}>Ajustar</Button>}
                     >
-                        Há <strong>{resumo.excedente}</strong> unidade(s) guardada(s) a mais do que existe no DEMOP (material saiu para viatura ou consumo). Ajuste as quantidades.
+                        Há {unidades(resumo.excedente)} a mais nos locais do que existe no DEMOP (o material saiu para viatura ou foi consumido).
                     </Alert>
                 )}
 
@@ -285,131 +255,152 @@ export default function MaterialLocalDialog({ open, onClose, material, loggedUse
                     <Alert
                         severity="error"
                         variant="outlined"
-                        icon={<ReportProblem />}
-                        sx={{ mb: 2, borderRadius: 2, alignItems: 'center' }}
-                        action={
-                            <Button color="inherit" size="small" onClick={handleLevarInoperantes} disabled={busy} sx={{ textTransform: 'none', fontWeight: 600, whiteSpace: 'nowrap' }}>
-                                Levar para {localInoperantes.nome}
-                            </Button>
-                        }
+                        sx={{ mb: 2, alignItems: 'center' }}
+                        action={<Button color="inherit" size="small" onClick={handleLevarInoperantes} disabled={busy} sx={{ textTransform: 'none', fontWeight: 700, whiteSpace: 'nowrap' }}>Levar para lá</Button>}
                     >
-                        {resumo.inoperantes} unidade(s) inoperante(s) — {inopFaltando} ainda fora de <strong>{localInoperantes.nome}</strong> (local de inoperantes).
+                        {unidades(resumo.inoperantes)} inoperante(s): {inopFaltando} ainda fora de {localInoperantes.nome}, o local de inoperantes.
                     </Alert>
                 )}
 
-                {/* Onde esta */}
-                <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1, display: 'flex', alignItems: 'center', gap: 0.75 }}>
-                    <Warehouse fontSize="small" color="primary" />
-                    Onde está guardado
-                </Typography>
+                {/* Guardar: a tarefa principal */}
+                <Box ref={formRef} sx={{ scrollMarginTop: 8 }}>
+                    <Titulo>Guardar em</Titulo>
+                    {loadingLocais ? (
+                        <Box sx={{ display: 'flex', justifyContent: 'center', py: 3 }}><CircularProgress size={24} /></Box>
+                    ) : semLocais ? (
+                        <Alert severity="info">
+                            Nenhum local cadastrado ainda. Cadastre prateleiras, box, gavetas e armários na tela Locais.
+                        </Alert>
+                    ) : (
+                        <>
+                            <EscolherLocal
+                                locais={locais}
+                                tipos={tipos}
+                                valor={novoLocal}
+                                onChange={(l) => { setNovoLocal(l); setOrigem(null); setMsg(null); }}
+                                quantidades={quantidades}
+                                disabled={busy}
+                            />
+                            {novoLocal?.observacao && (
+                                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>
+                                    {novoLocal.nome}: {novoLocal.observacao}
+                                </Typography>
+                            )}
 
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mt: 2, flexWrap: 'wrap' }}>
+                                <QuantidadeField value={novaQtd} onChange={setNovaQtd} min={1} disabled={busy} label="Quantidade" aria-label="Quantidade a guardar" />
+                                <Typography variant="body2" color="text.secondary">
+                                    {resumo.semLocal > 0 ? `${unidades(resumo.semLocal)} sem local` : 'Nenhuma unidade sem local'}
+                                    {resumo.emViatura > 0 && resumo.unidadesDemop === 0 ? '; as que existem estão em viatura' : ''}
+                                </Typography>
+                            </Box>
+
+                            {novoLocal && (
+                                <OrigemUnidades plano={plano} totalAtual={totalAtual} valor={origemEfetiva} onChange={setOrigem} disabled={busy} sx={{ mt: 1.5 }} />
+                            )}
+
+                            <Button
+                                variant="contained"
+                                disableElevation
+                                fullWidth={isMobile}
+                                onClick={handleGuardar}
+                                disabled={!podeGuardar}
+                                startIcon={busy ? <CircularProgress size={16} color="inherit" /> : null}
+                                sx={{ mt: 2, textTransform: 'none', fontWeight: 700, minHeight: 44 }}
+                            >
+                                {rotuloGuardar}
+                            </Button>
+                        </>
+                    )}
+                </Box>
+
+                <Collapse in={Boolean(msg)}>
+                    {msg && (
+                        <Alert severity={msg.tipo} sx={{ mt: 2 }} onClose={() => setMsg(null)} role={msg.tipo === 'error' ? 'alert' : 'status'}>
+                            {msg.texto}
+                        </Alert>
+                    )}
+                </Collapse>
+
+                {/* Onde está hoje */}
+                <Titulo sx={{ mt: 3, mb: 0.5 }}>Onde está hoje</Titulo>
                 {loading ? (
                     <Box sx={{ display: 'flex', justifyContent: 'center', py: 3 }}><CircularProgress size={24} /></Box>
                 ) : ordenadas.length === 0 ? (
-                    <Box sx={{ py: 2.5, textAlign: 'center', borderRadius: 2, border: `1px dashed ${alpha(theme.palette.warning.main, 0.5)}`, bgcolor: alpha(theme.palette.warning.main, 0.04), mb: 2 }}>
-                        <Typography variant="body2" sx={{ fontWeight: 600, color: 'warning.main' }}>
-                            Nenhum local definido
-                        </Typography>
-                        <Typography variant="caption" color="text.secondary">
-                            {resumo.unidadesDemop > 0 ? 'Escolha abaixo onde este material fica guardado.' : 'Todas as unidades estão em viatura. Chegaram unidades novas? Guarde abaixo: o estoque é atualizado automaticamente.'}
-                        </Typography>
-                    </Box>
+                    <Typography variant="body2" color="text.secondary">
+                        {resumo.unidadesDemop > 0
+                            ? 'Ainda não está em nenhum local.'
+                            : 'Nenhuma unidade no DEMOP: as que existem estão em viatura. Chegaram unidades novas? Guarde acima e o estoque é atualizado.'}
+                    </Typography>
                 ) : (
-                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mb: 2 }}>
+                    <Box>
                         {ordenadas.map((aloc) => {
                             const local = alocacaoComoLocal(aloc);
-                            const info = getTipoInfo(local.tipo, local.tipo_label);
                             const qtd = Number(aloc.quantidade) || 0;
                             const emEdicao = qtdEdicao[aloc.id];
                             const movendo = moverDe?.id === aloc.id;
                             return (
-                                <Box key={aloc.id} sx={{ borderRadius: 2, border: `1px solid ${alpha(info.cor, movendo ? 0.5 : 0.2)}`, bgcolor: alpha(info.cor, 0.04), overflow: 'hidden' }}>
-                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, p: 1, pl: 1.5, flexWrap: 'wrap' }}>
-                                        <TipoLocalIcon tipo={local.tipo} sx={{ color: info.cor, fontSize: 20 }} />
-                                        <Box sx={{ flex: 1, minWidth: 120 }}>
-                                            <Typography variant="body2" sx={{ fontWeight: 700 }}>{local.nome}</Typography>
+                                <Box key={aloc.id} sx={{ borderTop: '1px solid', borderColor: 'divider', py: 1 }}>
+                                    <Box sx={{ display: 'flex', alignItems: 'center', columnGap: 1, rowGap: 0.25, flexWrap: 'wrap' }}>
+                                        <Box sx={{ flex: { xs: '1 1 100%', sm: '1 1 130px' }, minWidth: 0 }}>
+                                            <Typography variant="body2" sx={{ fontWeight: 600, wordBreak: 'break-word' }}>{local.nome}</Typography>
                                             {local.inoperantes && (
-                                                <Typography variant="caption" sx={{ color: 'error.main', fontWeight: 600 }}>local de inoperantes</Typography>
+                                                <Typography variant="caption" sx={{ display: 'block', color: theme.palette.error[tom], fontWeight: 600 }}>local de inoperantes</Typography>
                                             )}
                                         </Box>
-                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
-                                            <Tooltip title="Tirar 1">
+                                        <Box sx={{ display: 'flex', alignItems: 'center', ml: { xs: -1, sm: 0 }, mr: { xs: 'auto', sm: 0 } }}>
+                                            <Tooltip title="Tirar 1 (fica sem local)">
                                                 <span>
-                                                    <IconButton aria-label="Tirar 1" size="small" disabled={busy || qtd <= 0} onClick={() => handleSetQtd(aloc, qtd - 1)}>
+                                                    <IconButton aria-label={`Tirar 1 de ${local.nome}`} sx={botaoIcone} disabled={busy || qtd <= 0} onClick={() => handleSetQtd(aloc, qtd - 1)}>
                                                         <Remove fontSize="small" />
                                                     </IconButton>
                                                 </span>
                                             </Tooltip>
                                             <TextField
                                                 size="small"
-                                                type="number"
                                                 value={emEdicao ?? qtd}
-                                                onChange={(e) => setQtdEdicao(prev => ({ ...prev, [aloc.id]: e.target.value }))}
+                                                onChange={(e) => setQtdEdicao((prev) => ({ ...prev, [aloc.id]: e.target.value.replace(/[^\d]/g, '') }))}
+                                                onFocus={(e) => e.target.select()}
                                                 onBlur={() => {
                                                     if (emEdicao !== undefined) {
-                                                        handleSetQtd(aloc, emEdicao);
-                                                        setQtdEdicao(prev => { const n = { ...prev }; delete n[aloc.id]; return n; });
+                                                        if (emEdicao !== '') handleSetQtd(aloc, emEdicao);
+                                                        setQtdEdicao((prev) => { const n = { ...prev }; delete n[aloc.id]; return n; });
                                                     }
                                                 }}
-                                                onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-                                                slotProps={{ input: { inputProps: { min: 0, style: { textAlign: 'center', fontWeight: 700, padding: '6px 4px', width: 48 } } } }}
-                                                sx={{ '& .MuiOutlinedInput-root': { borderRadius: 1.5 } }}
+                                                onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }}
+                                                slotProps={{ htmlInput: { inputMode: 'numeric', pattern: '[0-9]*', 'aria-label': `Unidades em ${local.nome}`, style: { textAlign: 'center', fontWeight: 700, padding: '8px 4px', width: 44, fontVariantNumeric: 'tabular-nums' } } }}
                                                 disabled={busy}
                                             />
-                                            <Tooltip title={resumo.semLocal > 0 ? 'Guardar +1' : 'Não há unidades sem local'}>
+                                            <Tooltip title={resumo.semLocal > 0 ? 'Guardar mais 1 aqui' : 'Pôr mais 1 aqui (você escolhe de onde sai)'}>
                                                 <span>
-                                                    <IconButton aria-label="Guardar +1" size="small" disabled={busy || resumo.semLocal <= 0} onClick={() => handleSetQtd(aloc, qtd + 1)}>
+                                                    <IconButton aria-label={`Pôr mais 1 em ${local.nome}`} sx={botaoIcone} disabled={busy} onClick={() => maisUm(aloc, qtd)}>
                                                         <Add fontSize="small" />
                                                     </IconButton>
                                                 </span>
                                             </Tooltip>
                                         </Box>
-                                        <Tooltip title="Mover para outro local">
+                                        <Button size="small" onClick={() => abrirMover(aloc)} disabled={busy || locais.length < 2} aria-expanded={movendo} sx={{ textTransform: 'none', fontWeight: 600, minWidth: 0, minHeight: 40 }}>
+                                            Mover
+                                        </Button>
+                                        <Tooltip title="Tirar todas deste local">
                                             <span>
-                                                <IconButton aria-label="Mover para outro local" size="small" color={movendo ? 'primary' : 'default'} disabled={busy || locais.length < 2} onClick={() => abrirMover(aloc)}>
-                                                    <SwapHoriz fontSize="small" />
-                                                </IconButton>
-                                            </span>
-                                        </Tooltip>
-                                        <Tooltip title="Remover deste local">
-                                            <span>
-                                                <IconButton aria-label="Remover deste local" size="small" color="error" disabled={busy} onClick={() => handleSetQtd(aloc, 0)}>
-                                                    <Delete fontSize="small" />
+                                                <IconButton aria-label={`Tirar todas de ${local.nome}`} sx={botaoIcone} disabled={busy} onClick={() => handleSetQtd(aloc, 0)}>
+                                                    <DeleteOutline fontSize="small" />
                                                 </IconButton>
                                             </span>
                                         </Tooltip>
                                     </Box>
-                                    <Collapse in={movendo}>
-                                        <Divider />
-                                        <Box sx={{ p: 1.5, display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', bgcolor: alpha(theme.palette.primary.main, 0.03) }}>
-                                            <Autocomplete
-                                                size="small"
-                                                options={locais.filter(l => l.id !== aloc.local_id)}
-                                                groupBy={(o) => o.tipo_label || o.tipo}
-                                                getOptionLabel={(o) => o.nome || ''}
-                                                isOptionEqualToValue={(a, b) => a.id === b.id}
-                                                value={moverPara}
-                                                onChange={(_, v) => setMoverPara(v)}
-                                                renderOption={renderOption}
-                                                renderInput={(params) => <TextField {...params} label="Mover para" placeholder="Escolha o destino" />}
-                                                sx={{ flex: 1, minWidth: 180 }}
-                                                noOptionsText="Nenhum local"
-                                            />
-                                            <QuantidadeField
-                                                value={moverQtd}
-                                                onChange={setMoverQtd}
-                                                min={1}
-                                                max={qtd}
-                                                width={128}
-                                                disabled={busy}
-                                                helper={`de ${qtd}`}
-                                            />
-                                            <Button size="small" variant="contained" onClick={handleMover} disabled={busy || !moverPara || !(Number(moverQtd) > 0)} sx={{ textTransform: 'none', borderRadius: 2, fontWeight: 600 }}>
-                                                Mover
-                                            </Button>
-                                            <Button size="small" onClick={() => setMoverDe(null)} sx={{ textTransform: 'none' }}>
-                                                Cancelar
-                                            </Button>
+                                    <Collapse in={movendo} unmountOnExit>
+                                        <Box sx={{ mt: 1, p: 1.5, borderRadius: 1, bgcolor: 'action.hover' }}>
+                                            <Typography variant="body2" sx={{ fontWeight: 700, mb: 1 }}>Mover de {local.nome} para</Typography>
+                                            <EscolherLocal locais={locais} tipos={tipos} valor={moverPara} onChange={setMoverPara} quantidades={quantidades} excluirId={aloc.local_id} disabled={busy} rotulo="Destino" />
+                                            <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', mt: 1.5 }}>
+                                                <QuantidadeField value={moverQtd} onChange={setMoverQtd} min={1} max={qtd} width={132} disabled={busy} label="Quantidade" helper={`de ${qtd}`} aria-label="Quantidade a mover" />
+                                                <Button variant="contained" disableElevation onClick={handleMover} disabled={busy || !moverPara || !(Number(moverQtd) > 0)} sx={{ textTransform: 'none', fontWeight: 700, minHeight: 40 }}>
+                                                    {moverPara ? `Mover para ${moverPara.nome}` : 'Escolha o destino'}
+                                                </Button>
+                                                <Button onClick={() => setMoverDe(null)} disabled={busy} sx={{ textTransform: 'none', minHeight: 40 }}>Cancelar</Button>
+                                            </Box>
                                         </Box>
                                     </Collapse>
                                 </Box>
@@ -418,99 +409,13 @@ export default function MaterialLocalDialog({ open, onClose, material, loggedUse
                     </Box>
                 )}
 
-                <Divider sx={{ my: 2 }} />
-
-                {/* Adicionar */}
-                <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1, display: 'flex', alignItems: 'center', gap: 0.75 }}>
-                    <Add fontSize="small" color="success" />
-                    Guardar em um local
-                    {resumo.semLocal > 0 && (
-                        <Chip label={`${resumo.semLocal} sem local`} size="small" color="warning" sx={{ ml: 0.5, height: 20, fontWeight: 700, fontSize: '0.68rem' }} />
-                    )}
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 2 }}>
+                    Cautela e devolução não mudam o local: ele indica onde o material fica guardado.
                 </Typography>
-
-                {semLocais ? (
-                    <Alert severity="info" sx={{ borderRadius: 2 }}>
-                        Nenhum local cadastrado ainda. Cadastre prateleiras, box, gavetas e armários na tela <strong>Locais</strong>.
-                    </Alert>
-                ) : (
-                    <>
-                        <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start', flexWrap: { xs: 'wrap', sm: 'nowrap' } }}>
-                            <Autocomplete
-                                size="small"
-                                options={locais}
-                                groupBy={(o) => o.tipo_label || o.tipo}
-                                getOptionLabel={(o) => o.nome || ''}
-                                isOptionEqualToValue={(a, b) => a.id === b.id}
-                                value={novoLocal}
-                                onChange={(_, v) => setNovoLocal(v)}
-                                renderOption={renderOption}
-                                renderInput={(params) => <TextField {...params} label="Local" placeholder="Ex.: Prateleira 01, Box 03..." />}
-                                sx={{ flex: 1, minWidth: 200 }}
-                                disabled={busy}
-                                noOptionsText="Nenhum local encontrado"
-                            />
-                            <QuantidadeField
-                                value={novaQtd}
-                                onChange={setNovaQtd}
-                                min={1}
-                                disabled={busy}
-                                helper={entradaPrevista > 0 ? `+${entradaPrevista} no estoque` : resumo.semLocal > 0 ? `${resumo.semLocal} sem local` : 'nenhuma sem local'}
-                                helperDestaque={entradaPrevista > 0}
-                            />
-                            <Button
-                                variant="contained"
-                                color={entradaPrevista > 0 ? 'warning' : 'success'}
-                                onClick={handleAdicionar}
-                                disabled={busy || !novoLocal || !(Number(novaQtd) > 0)}
-                                startIcon={busy ? <CircularProgress size={16} color="inherit" /> : entradaPrevista > 0 ? <PlaylistAdd /> : <Add />}
-                                sx={{ textTransform: 'none', borderRadius: 2, fontWeight: 700, whiteSpace: 'nowrap', px: 2, height: 40 }}
-                            >
-                                {entradaPrevista > 0 ? 'Guardar e atualizar estoque' : 'Guardar'}
-                            </Button>
-                        </Box>
-
-                        <Collapse in={entradaPrevista > 0}>
-                            <Alert
-                                severity="warning"
-                                icon={<PlaylistAdd fontSize="inherit" />}
-                                sx={{ mt: 1.5, borderRadius: 2, '& .MuiAlert-message': { width: '100%' } }}
-                            >
-                                <Typography variant="body2" sx={{ fontWeight: 700, lineHeight: 1.3 }}>
-                                    {entradaPrevista} unidade(s) a mais do que há sem local
-                                </Typography>
-                                <Typography variant="body2" sx={{ lineHeight: 1.35 }}>
-                                    Ao guardar, o quantitativo do material é atualizado de <strong>{totalAtual}</strong> para <strong>{totalAtual + entradaPrevista}</strong>.
-                                    Se as unidades já existem em outro local, prefira <strong>Mover</strong>.
-                                </Typography>
-                            </Alert>
-                        </Collapse>
-                    </>
-                )}
-
-                {novoLocal && (
-                    <Box sx={{ mt: 1 }}>
-                        <LocalChip local={novoLocal} completo />
-                        {novoLocal.observacao && (
-                            <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>{novoLocal.observacao}</Typography>
-                        )}
-                    </Box>
-                )}
-
-                <Collapse in={Boolean(msg)}>
-                    {msg && (
-                        <Alert severity={msg.tipo} sx={{ mt: 2, borderRadius: 2 }} onClose={() => setMsg(null)}>
-                            {msg.texto}
-                        </Alert>
-                    )}
-                </Collapse>
             </DialogContent>
 
-            <DialogActions sx={{ px: 3, py: 2, borderTop: `1px solid ${alpha(theme.palette.divider, 0.6)}` }}>
-                <Typography variant="caption" color="text.secondary" sx={{ flex: 1 }}>
-                    Cautela e devolução não alteram o local: ele indica onde o material fica guardado.
-                </Typography>
-                <Button onClick={onClose} variant="outlined" disabled={busy} sx={{ borderRadius: 2, textTransform: 'none', fontWeight: 600 }}>
+            <DialogActions sx={{ px: { xs: 2, sm: 3 }, py: 1.5, borderTop: '1px solid', borderColor: 'divider' }}>
+                <Button onClick={onClose} disabled={busy} sx={{ textTransform: 'none', fontWeight: 600, minHeight: 40 }}>
                     Fechar
                 </Button>
             </DialogActions>

@@ -94,6 +94,20 @@ export const siglaLocal = (local) => {
     return num ? `${info.sigla} ${num}` : (local.nome || info.label);
 };
 
+const PREPOSICAO_TIPO = { prateleira: 'na', gaveta: 'na', box: 'no', armario: 'no' };
+
+/**
+ * Quantidade primeiro e o nome do local por extenso: "3 na Prateleira 02", "1 no Box 05",
+ * "2 em CSM". Substitui o antigo "Prat. 02 ×3", que nao se lia de relance.
+ */
+export const descreverNoLocal = (quantidade, local) => {
+    const nome = local?.nome || siglaLocal(local);
+    return `${Number(quantidade) || 0} ${preposicaoLocal(local)} ${nome}`;
+};
+
+/** "na" (prateleira, gaveta), "no" (box, armario) ou "em" (tipos criados pelo admin). */
+export const preposicaoLocal = (local) => PREPOSICAO_TIPO[local?.tipo] || 'em';
+
 const ordemTipo = (tipoKey) => {
     const idx = TIPOS_PADRAO.findIndex(t => t.key === tipoKey);
     return idx === -1 ? TIPOS_PADRAO.length : idx;
@@ -162,12 +176,12 @@ export const resumirLocalizacao = (material, alocacoes = []) => {
     };
 };
 
-/** Texto curto: "Prat. 01 ×10 · Box 03 ×2". */
+/** Texto curto: "10 na Prateleira 01 · 2 no Box 03". */
 export const descreverAlocacoes = (alocacoes = []) =>
     [...alocacoes]
         .filter(a => (Number(a.quantidade) || 0) > 0)
         .sort((a, b) => ordenarLocais(alocacaoComoLocal(a), alocacaoComoLocal(b)))
-        .map(a => `${siglaLocal(alocacaoComoLocal(a))} ×${a.quantidade}`)
+        .map(a => descreverNoLocal(a.quantidade, alocacaoComoLocal(a)))
         .join(' · ');
 
 /** Converte uma linha de material_locais no formato de "local" (para siglas/cores). */
@@ -541,18 +555,55 @@ export const calcularEntradaAoGuardar = (material, alocacoes, quantidade) => {
 };
 
 /**
- * Guarda `quantidade` unidades num local e, se passar do que existe sem local,
- * sobe o estoque pela diferenca (estoque_total e estoque_atual juntos). E tratado
- * como uma edicao normal do quantitativo: fica so no log de auditoria, NAO gera
- * registro em `movimentacoes` (decisao do usuario em 2026-09-08).
+ * De onde podem sair as unidades para guardar `quantidade` no local `destinoId`.
+ * As que estao sem local saem primeiro; o que faltar (`falta`) vem de outro local
+ * (`fontes`, da maior para a menor) ou e unidade nova, que sobe o estoque.
+ */
+export const planejarGuarda = (material, alocacoes = [], quantidade, destinoId) => {
+    const qtd = Math.max(0, Math.floor(Number(quantidade) || 0));
+    const { semLocal } = resumirLocalizacao(material, alocacoes);
+    const doSemLocal = Math.min(qtd, semLocal);
+    const fontes = alocacoes
+        .filter(a => a.local_id !== destinoId && (Number(a.quantidade) || 0) > 0)
+        .map(a => ({ local: alocacaoComoLocal(a), quantidade: Number(a.quantidade) || 0 }))
+        .sort((a, b) => b.quantidade - a.quantidade || ordenarLocais(a.local, b.local));
+    return { qtd, semLocal, doSemLocal, falta: qtd - doSemLocal, fontes };
+};
+
+/** Valor de "origem" que significa: sao unidades novas, o estoque sobe. */
+export const ORIGEM_NOVAS = 'novas';
+
+/**
+ * Origem que vale para um plano de guarda: a escolhida pela pessoa, se ainda servir; senao a
+ * sugerida — outro local com unidades suficientes; sem nenhum outro local, unidades novas.
+ * `null` = ha locais, mas nenhum com o bastante: a pessoa precisa escolher.
+ */
+export const resolverOrigem = (plano, escolhida) => {
+    if (!plano || plano.falta === 0) return null;
+    if (escolhida === ORIGEM_NOVAS) return ORIGEM_NOVAS;
+    const basta = (f) => f.quantidade >= plano.falta;
+    if (escolhida && plano.fontes.some(f => f.local.id === escolhida && basta(f))) return escolhida;
+    const sugerida = plano.fontes.find(basta);
+    if (sugerida) return sugerida.local.id;
+    return plano.fontes.length === 0 ? ORIGEM_NOVAS : null;
+};
+
+/**
+ * Guarda `quantidade` unidades num local. As unidades sem local saem primeiro. Para o
+ * que passar disso:
+ *  - com `origemLocal`: saem desse outro local (e uma mudanca de lugar; o estoque NAO muda);
+ *  - sem `origemLocal`: sao unidades novas e o estoque sobe pela diferenca (estoque_total
+ *    e estoque_atual juntos). E uma edicao normal do quantitativo: fica so no log de
+ *    auditoria, NAO gera registro em `movimentacoes` (decisao do usuario em 2026-09-08).
+ *    Com `permitirEntrada: false` isso vira erro em vez de subir o estoque.
  *
- * Existe para evitar o vai-e-volta "editar quantidade do material -> voltar ->
- * guardar": quem esta com o material na mao ao guardar sabe quantas unidades tem.
+ * Quem chama decide a origem (ver `planejarGuarda`): a tela so deixa subir o estoque quando
+ * a pessoa diz que sao unidades novas — antes subia sozinho e era preciso baixar depois.
  * Le o material e as alocacoes de novo para nao confiar em dados velhos do dialog.
  *
- * @returns {{ anterior, atual, inoperancia, entrada: number, totalAntes: number, totalDepois: number }}
+ * @returns {{ anterior, atual, inoperancia, entrada: number, movidas: number, origem: string|null, totalAntes: number, totalDepois: number }}
  */
-export async function guardarNoLocal({ material, local, quantidade, userId, userName, motivo }) {
+export async function guardarNoLocal({ material, local, quantidade, origemLocal, permitirEntrada = true, userId, userName, motivo }) {
     const qtd = Math.max(0, Math.floor(Number(quantidade) || 0));
     if (qtd <= 0) throw new Error('Informe uma quantidade maior que zero.');
     if (!material?.id || !local?.id) throw new Error('Material ou local inválido.');
@@ -565,6 +616,23 @@ export async function guardarNoLocal({ material, local, quantidade, userId, user
     const entrada = calcularEntradaAoGuardar(atualizado, alocacoes, qtd);
     const totalAntes = getTotalUnidades(atualizado);
     let totalDepois = totalAntes;
+
+    if (entrada > 0 && origemLocal?.id) {
+        if (origemLocal.id === local.id) throw new Error('Escolha um local de origem diferente do destino.');
+        const naOrigem = Number(alocacoes.find(a => a.local_id === origemLocal.id)?.quantidade) || 0;
+        if (naOrigem < entrada) throw new Error(`${origemLocal.nome} tem só ${naOrigem} unidade(s) deste material. Confira a quantidade.`);
+        const mov = await moverEntreLocais({ material: atualizado, deLocal: origemLocal, paraLocal: local, quantidade: entrada, userId, userName, motivo });
+        // Outra pessoa mexeu na origem entre a leitura e a gravacao: nao segue como se tivesse dado certo
+        if ((mov?.movidas || 0) < entrada) throw new Error(`As unidades em ${origemLocal.nome} mudaram enquanto a janela estava aberta. Confira as quantidades e tente de novo.`);
+        const resto = qtd - entrada;
+        const r = resto > 0 ? await adicionarNoLocal({ material: atualizado, local, quantidade: resto, userId, userName, motivo }) : null;
+        const delta = (mov?.inoperancia?.delta || 0) + (r?.inoperancia?.delta || 0);
+        return { ...(r || {}), inoperancia: delta ? { delta } : null, entrada: 0, movidas: entrada, origem: origemLocal.nome, totalAntes, totalDepois };
+    }
+    // A tela calculou que cabia nas unidades sem local, mas os dados mudaram: nao sobe o estoque por conta propria.
+    if (entrada > 0 && !permitirEntrada) {
+        throw new Error('As unidades sem local mudaram enquanto a janela estava aberta. Confira as quantidades e tente de novo.');
+    }
 
     if (entrada > 0) {
         const disponivelAntes = Math.max(0, Number(atualizado.estoque_atual) || 0);
@@ -593,7 +661,7 @@ export async function guardarNoLocal({ material, local, quantidade, userId, user
         ? { ...atualizado, estoque_total: totalDepois, estoque_atual: (Number(atualizado.estoque_atual) || 0) + entrada }
         : atualizado;
     const r = await adicionarNoLocal({ material: materialParaGravar, local, quantidade: qtd, userId, userName, motivo });
-    return { ...r, entrada, totalAntes, totalDepois };
+    return { ...r, entrada, movidas: 0, origem: null, totalAntes, totalDepois };
 }
 
 /** Move unidades de um local para outro numa unica gravacao. */

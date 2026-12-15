@@ -571,6 +571,7 @@ export default function Locais() {
                         material={materialsById.get(materialDialog.id) || materialDialog}
                         loggedUserId={loggedUserId}
                         loggedUserName={loggedUserName}
+                        onGuardado={(m) => notificar(m)}
                     />
                 )}
             </Suspense>

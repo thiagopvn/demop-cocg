@@ -1,4 +1,4 @@
-import { paraData } from './cautelaPrazo';
+import { comentariosDe, paraData } from './cautelaPrazo';
 
 /**
  * Transforma documentos de `movimentacoes` em eventos "quem fez o quê, quando"
@@ -9,7 +9,7 @@ import { paraData } from './cautelaPrazo';
  *  - devolução / retorno de reparo por `devolvido_por` (gravado desde dez/2026; antes fica "não registrado")
  *  - transferência entre militares (feita pelos próprios militares no app)
  *  - mudança de tipo por `transferred_by`
- *  - justificativas de atraso por `autor_id`
+ *  - comentários (e justificativas de atraso) por `autor_id`
  */
 export const ACOES = {
     cautela: { label: 'Cautela', grupo: 'cautela' },
@@ -22,6 +22,7 @@ export const ACOES = {
     transferencia: { label: 'Transferência entre militares', grupo: 'cautela' },
     mudanca_tipo: { label: 'Mudança de tipo', grupo: 'outros' },
     justificativa: { label: 'Justificativa de atraso', grupo: 'justificativa' },
+    comentario: { label: 'Comentário', grupo: 'justificativa' },
 };
 
 export const GRUPOS = [
@@ -32,7 +33,7 @@ export const GRUPOS = [
     { valor: 'saida', label: 'Saídas', cor: 'secondary' },
     { valor: 'reparo', label: 'Reparo', cor: 'warning' },
     { valor: 'troca', label: 'Trocas', cor: 'secondary' },
-    { valor: 'justificativa', label: 'Justificativas', cor: 'warning' },
+    { valor: 'justificativa', label: 'Comentários', cor: 'warning' },
     { valor: 'outros', label: 'Outros', cor: 'primary' },
 ];
 
@@ -82,12 +83,11 @@ export function eventosDaMovimentacao(m) {
         out.push({ ...base, id: `${m.id}:tipo`, acao: 'mudanca_tipo', data: t, autorId: m.transferred_by || null, autorNome: m.transferred_by_name || null, frase: `mudou ${base.material} de ${ACOES[m.original_type]?.label || m.original_type} para ${ACOES[m.type]?.label || m.type}` });
     }
 
-    // 4) Justificativas de atraso
-    const lista = Array.isArray(m.justificativas_atraso) ? m.justificativas_atraso : (m.justificativa_atraso?.texto ? [m.justificativa_atraso] : []);
-    lista.forEach((j, i) => {
+    // 4) Comentários (os escritos fora do prazo são justificativas de atraso)
+    comentariosDe(m).forEach((j, i) => {
         const dj = paraData(j.em);
         if (!dj) return;
-        out.push({ ...base, id: `${m.id}:just:${i}`, acao: 'justificativa', data: dj, autorId: j.autor_id || null, autorNome: j.autor_nome || null, texto: j.texto, frase: `justificou o atraso da cautela de ${base.material} (${m.user_name || '—'})` });
+        out.push({ ...base, id: `${m.id}:coment:${i}`, acao: j.atraso ? 'justificativa' : 'comentario', data: dj, autorId: j.autor_id || null, autorNome: j.autor_nome || null, texto: j.texto, frase: `${j.atraso ? 'justificou o atraso da' : 'comentou a'} cautela de ${base.material} (${m.user_name || '—'})` });
     });
 
     return out;

@@ -1,16 +1,19 @@
 /**
- * Prazo das cautelas e validade das justificativas de atraso.
+ * Prazo das cautelas e comentários.
  *
- * Regra (pedido do DEMOP):
+ * Comentários: qualquer cautela pode ser comentada, a qualquer momento (texto, autor, data/hora).
+ *
+ * Prazo (pedido do DEMOP):
  *  - uma cautela em aberto há mais de 7 dias fica ATRASADA e entra na lista de cobrança;
- *  - para tirar da cobrança, um militar do DEMOP registra o motivo (justificativa), que
- *    guarda texto, autor e data/hora;
- *  - a justificativa vale 5 dias: passado esse tempo sem nova atualização, a cautela volta a
+ *  - um comentário escrito com a cautela atrasada vale como justificativa e a tira da cobrança;
+ *  - a justificativa vale 5 dias: passado esse tempo sem novo comentário, a cautela volta a
  *    ficar atrasada, e assim por diante até a devolução.
  *
  * Campos no documento de `movimentacoes`:
- *  - justificativa_atraso   { texto, autor_id, autor_nome, em }   (a mais recente)
- *  - justificativas_atraso  [{ texto, autor_id, autor_nome, em }] (histórico completo)
+ *  - comentarios            [{ texto, autor_id, autor_nome, em, atraso? }] (todos; `atraso` = escrito fora do prazo)
+ *  - ultimo_comentario      { texto, autor_id, autor_nome, em, atraso? }   (o mais recente)
+ *  - justificativa_atraso   { texto, autor_id, autor_nome, em }            (último escrito fora do prazo: é o que conta os 5 dias)
+ *  - justificativas_atraso  [...]  só em registros antigos, de quando só dava para escrever após os 7 dias
  */
 
 export const PRAZO_CAUTELA_DIAS = 7;
@@ -38,13 +41,29 @@ export const diasDesde = (data, agora = new Date()) => {
 
 export const ultimaJustificativa = (m) => (m?.justificativa_atraso?.texto ? m.justificativa_atraso : null);
 
-/** Histórico de justificativas, da mais recente para a mais antiga. */
-export const historicoJustificativas = (m) => {
-    const lista = Array.isArray(m?.justificativas_atraso) ? [...m.justificativas_atraso] : [];
-    const ultima = ultimaJustificativa(m);
-    // Documentos em que só a última foi gravada (ou gravação pendente) continuam aparecendo
-    if (ultima && !lista.some((j) => j.texto === ultima.texto && (j.autor_id || '') === (ultima.autor_id || ''))) lista.push(ultima);
+/** Todos os comentários do registro (inclui as justificativas antigas), do mais recente para o mais antigo. */
+export const comentariosDe = (m) => {
+    const lista = [
+        ...(Array.isArray(m?.comentarios) ? m.comentarios : []),
+        ...(Array.isArray(m?.justificativas_atraso) ? m.justificativas_atraso : []).map((j) => ({ ...j, atraso: true })),
+    ];
+    const falta = (c) => c?.texto && !lista.some((j) => j.texto === c.texto && (j.autor_id || '') === (c.autor_id || ''));
+    // Documentos em que só o último foi gravado (ou gravação pendente) continuam aparecendo
+    if (falta(m?.ultimo_comentario)) lista.push(m.ultimo_comentario);
+    if (falta(m?.justificativa_atraso)) lista.push({ ...m.justificativa_atraso, atraso: true });
     return lista.sort((a, b) => (paraData(b.em)?.getTime() || Date.now()) - (paraData(a.em)?.getTime() || Date.now()));
+};
+
+/**
+ * Devolve o registro com um comentário recém-gravado já aplicado: as telas que leram a lista
+ * uma vez (sem tempo real) mostram o comentário sem precisar recarregar.
+ */
+export const aplicarComentario = (m, c) => {
+    const lista = Array.isArray(m?.comentarios) ? m.comentarios : [];
+    const t = paraData(c.em)?.getTime() || Date.now();
+    const jaTem = lista.some((x) => x.texto === c.texto && (x.autor_id || '') === (c.autor_id || '') && Math.abs((paraData(x.em)?.getTime() || t) - t) < 60000);
+    if (jaTem) return m;
+    return { ...m, comentarios: [...lista, c], ultimo_comentario: c, ...(c.atraso ? { justificativa_atraso: c } : {}) };
 };
 
 /**

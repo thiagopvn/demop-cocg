@@ -122,6 +122,7 @@ export const ACTION_LABELS = {
     busca_por_foto: 'Buscou material por foto',
     material_carga: 'Registrou cheios/vazios (carga)',
     cautela_justificativa: 'Justificou atraso de cautela',
+    cautela_comentario: 'Comentou uma cautela',
 };
 
 // Cores para cada tipo de ação
@@ -188,4 +189,5 @@ export const ACTION_COLORS = {
     busca_por_foto: '#7c3aed',
     material_carga: '#d97706',
     cautela_justificativa: '#b45309',
+    cautela_comentario: '#1e3a5f',
 };

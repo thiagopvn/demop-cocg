@@ -1,4 +1,4 @@
-import { situacaoPrazo, paraData, diasDesde, fmtDataHora } from '../utils/cautelaPrazo';
+import { situacaoPrazo, paraData, diasDesde, fmtDataHora, comentariosDe } from '../utils/cautelaPrazo';
 
 // xlsx (~290 kB) é carregado sob demanda no momento da exportação,
 // para não pesar o carregamento inicial das telas que importam este módulo
@@ -94,7 +94,8 @@ export const exportarMovimentacoes = async (movimentacoes, nomeArquivo) => {
 
         const dadosFormatados = movimentacoes.map(mov => {
             const prazo = situacaoPrazo(mov);
-            const just = mov.justificativa_atraso;
+            const comentarios = comentariosDe(mov);
+            const ultimo = comentarios[0];
             const fim = paraData(mov.returned_date) || new Date();
             return {
                 'ID Material': mov.material || mov.material_id || '',
@@ -114,9 +115,10 @@ export const exportarMovimentacoes = async (movimentacoes, nomeArquivo) => {
                 'Recebido por': mov.devolvido_por_nome || '',
                 'Dias em aberto': (mov.type === 'cautela' || mov.type === 'reparo') && paraData(mov.date) ? diasDesde(mov.date, fim) : '',
                 'Prazo': PRAZO[prazo.codigo] || '',
-                'Justificativa do atraso': just?.texto || '',
-                'Justificado por': just?.autor_nome || '',
-                'Justificado em': just?.em ? fmtDataHora(just.em) : '',
+                'Último comentário': ultimo?.texto || '',
+                'Comentado por': ultimo?.autor_nome || '',
+                'Comentado em': ultimo?.em ? fmtDataHora(ultimo.em) : '',
+                'Nº de comentários': comentarios.length || '',
                 'Local de reparo': mov.repairLocation || '',
                 'SEI': mov.seiNumber || '',
                 'Motivo': mov.motivoReparo || '',
