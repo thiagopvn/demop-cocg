@@ -8,6 +8,7 @@ import { CategoriaProvider } from './contexts/CategoriaContext';
 import { MaterialProvider } from './contexts/MaterialContext.jsx';
 import ErrorBoundary from './components/ErrorBoundary';
 import { registerSW } from 'virtual:pwa-register';
+import { vigiarVersao } from './utils/versaoApp';
 
 // PWA: verifica nova versao a cada minuto e, quando houver, aplica e recarrega
 registerSW({
@@ -17,6 +18,9 @@ registerSW({
     setInterval(() => { registration.update().catch(() => {}); }, 60 * 1000);
   },
 });
+
+// Segunda checagem, para o aparelho em que o service worker nao atualiza: compara com /version.json
+vigiarVersao();
 
 // Auto-reload quando chunks antigos falham após um novo deploy
 window.addEventListener('vite:preloadError', (event) => {

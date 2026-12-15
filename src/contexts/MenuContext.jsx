@@ -78,6 +78,7 @@ import PaidOutlined from '@mui/icons-material/PaidOutlined';
 import { iniciarPresenca, encerrarPresenca } from '../services/presencaService';
 import { escutarConversas } from '../services/chatService';
 import { aoReceberPushEmPrimeiroPlano, desativarPushDesteAparelho, ativarPush, pushDisponivel, pushPermissao } from '../services/pushService';
+import { rotuloVersao } from '../utils/versaoApp';
 const ChangePasswordDialog = lazy(() => import('../dialogs/ChangePasswordDialog'));
 
 function MenuContext({ children }) {
@@ -969,6 +970,10 @@ function MenuContext({ children }) {
               }}
             >
               © 2025 CBMERJ - Todos os direitos reservados
+            </Typography>
+            {/* Qual versão este aparelho está rodando (ver src/utils/versaoApp.js) */}
+            <Typography variant="caption" sx={{ color: 'text.disabled', fontSize: '0.7rem', mt: -1.5 }}>
+              {rotuloVersao()}
             </Typography>
           </Box>
         </Box>

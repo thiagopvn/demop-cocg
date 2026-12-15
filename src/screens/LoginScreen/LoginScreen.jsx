@@ -37,6 +37,7 @@ import { generateToken } from "../../firebase/token";
 import { firebaseAuthSignIn } from "../../firebase/authSync";
 import { callVerifyLogin, callCheckHasUsers } from "../../firebase/functions";
 import ChangePasswordDialog from "../../dialogs/ChangePasswordDialog";
+import { rotuloVersao } from "../../utils/versaoApp";
 
 const NAVY = "#1e3a5f";
 const NAVY_DARK = "#0b1a2e";
@@ -193,6 +194,9 @@ export default function LoginScreen() {
       />
       <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.45)", fontSize: "0.68rem", letterSpacing: "0.06em" }}>
         © {new Date().getFullYear()} CBMERJ · GOCG · Todos os direitos reservados
+      </Typography>
+      <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.45)", fontSize: "0.68rem", mt: -0.75 }}>
+        {rotuloVersao()}
       </Typography>
     </Box>
   );

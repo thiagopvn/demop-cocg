@@ -24,11 +24,27 @@ function firebaseMessagingSw(env) {
   }
 }
 
+/**
+ * Publica /version.json com a identidade deste build — a mesma que vai dentro do app em
+ * __DEMOP_BUILD__. O app compara as duas para saber se saiu versao nova (src/utils/versaoApp.js).
+ * Fica fora do cache do service worker (.json nao entra no globPatterns) e a Vercel serve sem cache.
+ */
+function versaoDoBuild(build) {
+  return {
+    name: 'demop-versao',
+    generateBundle() { this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify(build) }) },
+  }
+}
+
 // https://vite.dev/config/
-export default defineConfig(({ mode }) => ({
+export default defineConfig(({ mode }) => {
+  const build = { em: new Date().toISOString() }
+  return {
+  define: { __DEMOP_BUILD__: JSON.stringify(build) },
   plugins: [
     react(),
     firebaseMessagingSw(loadEnv(mode, process.cwd(), '')),
+    versaoDoBuild(build),
     // PWA: manifesto + service worker (base do app Android via TWA)
     VitePWA({
       registerType: 'autoUpdate',
@@ -84,4 +100,5 @@ export default defineConfig(({ mode }) => ({
   server: {
     historyApiFallback: true
   }
-}))
+  }
+})

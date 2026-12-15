@@ -176,3 +176,10 @@ VITE_FIREBASE_MEASUREMENT_ID
 ## Deployment
 - Vercel with SPA rewrite in `vercel.json`
 - Build output: `dist/`
+
+### Versão em uso × versão publicada
+Publicar não basta: o aparelho com o app aberto precisa trocar de versão. São duas checagens, e a segunda existe porque a primeira não cobre todo aparelho (15/12/2026: um aparelho seguiu horas na versão antiga e continuou encerrando reparos pela regra antiga).
+1. **Service worker** (`registerSW` em `src/main.jsx`, `registerType: 'autoUpdate'`): procura `sw.js` novo a cada minuto e recarrega a página. Só funciona onde o service worker funciona.
+2. **`/version.json`** (`src/utils/versaoApp.js`, ligada por `vigiarVersao()` no `main.jsx`): o build grava a mesma identidade (`{ em: <ISO> }`) dentro do app (`__DEMOP_BUILD__`, via `define` no `vite.config.js`) e em `/version.json` (plugin `versaoDoBuild`; fora do precache, servido sem cache). O app compara ao abrir, a cada minuto e ao voltar para a tela; se diferem, mostra "Atualizando o sistema…" e recarrega — 1ª vez pedindo a atualização ao service worker, da 2ª em diante soltando o cache do app (`soltarCacheDoApp`); depois de 3 recargas sem sucesso avisa e para (nunca entra em laço). Não roda em `npm run dev`.
+
+O rodapé (telas internas e login) mostra `rotuloVersao()` — "Versão de 15/12/2026 15:37" — para conferir o que cada aparelho está rodando. Antes de tratar "continua acontecendo" como defeito de código, conferir essa linha no aparelho de quem reclamou e comparar com `/version.json`.
