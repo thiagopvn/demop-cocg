@@ -14,6 +14,7 @@ import { logAudit } from '../firebase/auditLog';
 import {
     getTotalUnidades,
     getQtdInoperante,
+    deltaInoperanciaPeloLocal,
     montarPatchInoperancia,
     derivarStatus,
     STATUS_INOPERANTE,
@@ -22,14 +23,19 @@ import { sincronizarInoperantesNoLocal } from './localizacaoService';
 import { pausarRecorrenciasDoMaterial, retomarRecorrenciasDoMaterial } from './maintenanceNotificationService';
 
 /**
- * Controle unificado de inoperância. Uma unidade inoperante existe em tres lugares
- * ao mesmo tempo, e este servico mantem os tres coerentes:
+ * Controle unificado de inoperância. Uma unidade inoperante e registrada em dois lugares,
+ * e este servico mantem os dois coerentes:
  *
  *  1. `materials.qtd_inoperante` (+ maintenance_status derivado) — o que a tela de
  *     materiais mostra e o que bloqueia o ciclo de manutencao programada.
  *  2. Uma movimentacao `type: 'reparo'` com `status: 'emReparo'` — o que a aba
- *     Pesquisa > Inoperantes lista.
- *  3. As unidades guardadas no local marcado como "inoperantes" (ex.: Prateleira 03).
+ *     Pesquisa > Reparo lista.
+ *
+ * O local marcado como "inoperantes" (ex.: Prateleira 03) e so ONDE a unidade espera dentro
+ * do DEMOP: ao ficar inoperante ela e levada para la, e guardar la uma unidade a torna
+ * inoperante. Mas ela pode sair de la sem deixar de ser inoperante (foi para o CSM, para uma
+ * empresa): TIRAR do local nunca devolve a operante. So o retorno do reparo (ou baixar a
+ * quantidade inoperante na edicao do material) faz isso.
  *
  * Qualquer entrada (movimentacao, edicao do material, troca, prateleira, conclusao
  * de manutencao, retorno de reparo) chama uma funcao daqui, que propaga para as outras.
@@ -210,15 +216,18 @@ export async function aoAlterarInoperancia({
 }
 
 /**
- * Entrada pela prateleira: o admin guardou/tirou unidades do local de inoperantes.
- * A quantidade inoperante do material passa a ser exatamente o que esta nesse local
- * (limitado ao total). Unidades que ficam inoperantes saem do estoque disponivel e
- * ganham movimentacao de reparo; as que voltam a operante fazem o caminho inverso.
+ * Entrada pela prateleira: o admin mexeu nas unidades do local de inoperantes.
+ *
+ *  - Guardou la mais unidades do que o material tem de inoperantes: as que passaram ficam
+ *    inoperantes, saem do estoque disponivel e ganham movimentacao de reparo.
+ *  - Tirou de la (`retiradas`): NADA muda no estado, no estoque nem nos reparos. A unidade so
+ *    mudou de lugar (foi para o CSM, para uma empresa) e continua inoperante ate o retorno do
+ *    reparo ser registrado. Era aqui que o material voltava a operante sozinho.
  *
  * NAO mexe em material_locais (quem chamou acabou de gravar la).
- * @returns {Promise<{ delta: number, qtdInoperante: number } | null>}
+ * @returns {Promise<{ delta: number, qtdInoperante: number, retiradas: number } | null>}
  */
-export async function aplicarInoperanciaPeloLocal({ material, unidadesNoLocalInoperantes, localNome, userId, userName }) {
+export async function aplicarInoperanciaPeloLocal({ material, unidadesNoLocalInoperantes, retiradas = 0, localNome, userId, userName }) {
     if (!material?.id) return null;
     try {
         const ref = doc(db, 'materials', material.id);
@@ -227,44 +236,34 @@ export async function aplicarInoperanciaPeloLocal({ material, unidadesNoLocalIno
         const dados = snap.data();
         const total = getTotalUnidades(dados);
         const atual = getQtdInoperante(dados);
-        const alvo = Math.max(0, Math.min(Math.floor(Number(unidadesNoLocalInoperantes) || 0), total));
-        const delta = alvo - atual;
-        if (delta === 0) return null;
+        const delta = deltaInoperanciaPeloLocal(atual, unidadesNoLocalInoperantes, total);
+        const saiu = Math.max(0, Math.floor(Number(retiradas) || 0));
+        if (delta === 0) return saiu > 0 && atual > 0 ? { delta: 0, qtdInoperante: atual, retiradas: saiu } : null;
+        const alvo = atual + delta;
 
         const patch = montarPatchInoperancia(dados, alvo, dados.maintenance_status);
         const estoqueAtual = Math.max(0, Number(dados.estoque_atual) || 0);
-        if (delta > 0) {
-            patch.estoque_atual = Math.max(0, estoqueAtual - delta);
-            patch.inoperante_motivo = `Guardado em ${localNome}`;
-            patch.inoperante_registrado_em = serverTimestamp();
-            if (!dados.inoperante_sei) patch.inoperante_sei = '';
-        } else {
-            patch.estoque_atual = Math.min(total || Infinity, estoqueAtual + (-delta));
-        }
+        patch.estoque_atual = Math.max(0, estoqueAtual - delta);
+        patch.inoperante_motivo = `Guardado em ${localNome}`;
+        patch.inoperante_registrado_em = serverTimestamp();
+        if (!dados.inoperante_sei) patch.inoperante_sei = '';
         patch.ultima_movimentacao = serverTimestamp();
         await updateDoc(ref, patch);
 
-        const materialCompleto = { id: material.id, ...dados, ...patch };
-        if (delta > 0) {
-            await registrarMovimentacaoReparo({
-                material: materialCompleto,
-                quantidade: delta,
-                motivo: `Guardado na ${localNome} (prateleira de inoperantes)`,
-                localReparo: localNome,
-                origem: 'prateleira',
-                userId,
-                userName,
-            });
-        } else {
-            await encerrarMovimentacoesReparo({ materialId: material.id, quantidade: -delta, userId, userName, motivo: `Retirado da ${localNome}` });
-        }
+        await registrarMovimentacaoReparo({
+            material: { id: material.id, ...dados, ...patch },
+            quantidade: delta,
+            motivo: `Guardado na ${localNome} (prateleira de inoperantes)`,
+            localReparo: localNome,
+            origem: 'prateleira',
+            userId,
+            userName,
+        });
 
         try {
-            const statusDepois = patch.maintenance_status;
-            if (statusDepois === STATUS_INOPERANTE) await pausarRecorrenciasDoMaterial(material.id);
-            else if (delta < 0) await retomarRecorrenciasDoMaterial(material.id);
+            if (patch.maintenance_status === STATUS_INOPERANTE) await pausarRecorrenciasDoMaterial(material.id);
         } catch (e) {
-            console.error('Erro ao pausar/retomar recorrências:', e);
+            console.error('Erro ao pausar recorrências:', e);
         }
 
         logAudit({
@@ -280,11 +279,11 @@ export async function aplicarInoperanciaPeloLocal({ material, unidadesNoLocalIno
                     { campo: 'qtd_inoperante', de: atual, para: alvo },
                     { campo: 'estoque_atual', de: estoqueAtual, para: patch.estoque_atual },
                 ],
-                motivo: delta > 0 ? `Guardado na ${localNome}` : `Retirado da ${localNome}`,
+                motivo: `Guardado na ${localNome}`,
             },
         });
 
-        return { delta, qtdInoperante: alvo };
+        return { delta, qtdInoperante: alvo, retiradas: 0 };
     } catch (e) {
         console.error('Erro ao aplicar inoperância pela prateleira:', e);
         return null;
@@ -346,10 +345,14 @@ export function descreverEfeitosInoperancia(resultado) {
     return partes.length > 0 ? partes.join(' · ') : null;
 }
 
-/** Frase para o resultado de aplicarInoperanciaPeloLocal. */
+/** Frase para o resultado de aplicarInoperanciaPeloLocal (ou null se não há o que dizer). */
 export function descreverInoperanciaPeloLocal(inop) {
-    if (!inop || !inop.delta) return null;
-    return inop.delta > 0
-        ? `${inop.delta} un. marcada(s) como inoperante(s) e lançada(s) na pesquisa de inoperantes`
-        : `${-inop.delta} un. voltaram a operante e saíram da pesquisa de inoperantes`;
+    if (!inop) return null;
+    if (inop.delta > 0) return `${inop.delta} un. marcada(s) como inoperante(s) e lançada(s) na pesquisa de inoperantes`;
+    // Saíram do local de inoperantes: só mudaram de lugar, o estado não muda
+    const continuam = Math.min(Number(inop.retiradas) || 0, Number(inop.qtdInoperante) || 0);
+    if (continuam <= 0) return null;
+    return continuam === 1
+        ? 'Continua inoperante: só volta a operante quando o retorno do reparo for registrado'
+        : 'Continuam inoperantes: só voltam a operante quando o retorno do reparo for registrado';
 }

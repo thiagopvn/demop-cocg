@@ -69,6 +69,18 @@ export const getQtdInoperante = (material) => {
 export const getQtdOperante = (material) => Math.max(0, getTotalUnidades(material) - getQtdInoperante(material));
 
 /**
+ * Quantas unidades passam a inoperantes depois de mexer no local de inoperantes (ex.: Prateleira 03).
+ * Só cresce: guardar lá uma unidade a mais a torna inoperante; TIRAR de lá nunca devolve a operante,
+ * porque a unidade pode só ter mudado de lugar (foi para o CSM, para uma empresa). Quem devolve a
+ * operante é o retorno do reparo.
+ */
+export const deltaInoperanciaPeloLocal = (qtdInoperante, unidadesNoLocal, total) => {
+    const atual = Math.max(0, Math.floor(Number(qtdInoperante) || 0));
+    const noLocal = Math.max(0, Math.min(Math.floor(Number(unidadesNoLocal) || 0), Math.max(0, Number(total) || 0)));
+    return Math.max(0, noLocal - atual);
+};
+
+/**
  * Deriva o maintenance_status a partir da quantidade inoperante.
  *
  * `statusAtual` so e usado para preservar "em_manutencao" quando nenhuma

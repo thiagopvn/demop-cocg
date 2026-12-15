@@ -14,6 +14,8 @@ import OrigemUnidades from '../components/locais/OrigemUnidades';
 import QuantidadeField from '../components/QuantidadeField';
 import { Resumo } from '../components/pesquisa/PesquisaUi';
 import { descreverInoperanciaPeloLocal } from '../services/inoperanciaService';
+import useReparosDoMaterial from '../hooks/useReparosDoMaterial';
+import { situacaoReparo, localDoReparo, REPARO_ABERTO } from '../utils/reparos';
 
 const unidades = (n) => `${n} ${n === 1 ? 'unidade' : 'unidades'}`;
 const juntar = (...partes) => partes.filter(Boolean).join(' ');
@@ -63,6 +65,14 @@ export default function MaterialLocalDialog({ open, onClose, material, loggedUse
     const qtdNoInop = localInoperantes ? quantidades.get(localInoperantes.id) || 0 : 0;
     const inopFaltando = localInoperantes ? Math.max(0, Math.min(resumo.inoperantes, resumo.unidadesDemop) - qtdNoInop) : 0;
     const totalAtual = resumo.unidadesDemop + resumo.emViatura;
+    const prep = preposicaoLocal(localInoperantes);
+    const artigo = prep === 'na' ? { de: 'da', para: 'para a' } : prep === 'no' ? { de: 'do', para: 'para o' } : { de: 'de', para: 'para' };
+    // Inoperante fora da prateleira não é erro: pode estar no reparo (CSM, empresa). O reparo em aberto diz onde.
+    const { reparos } = useReparosDoMaterial(open && inopFaltando > 0 ? material?.id : null);
+    const ondeEmReparo = useMemo(
+        () => [...new Set(reparos.filter((m) => situacaoReparo(m) === REPARO_ABERTO && !m.origem_inoperancia).map((m) => localDoReparo(m)).filter(Boolean))],
+        [reparos]
+    );
 
     // De onde saem as unidades a guardar: as sem local primeiro; o que faltar, de outro local ou novas
     const plano = useMemo(() => planejarGuarda(material || {}, alocacoes, novaQtd, novoLocal?.id), [material, alocacoes, novaQtd, novoLocal?.id]);
@@ -252,13 +262,13 @@ export default function MaterialLocalDialog({ open, onClose, material, loggedUse
                 )}
 
                 {inopFaltando > 0 && (
-                    <Alert
-                        severity="error"
-                        variant="outlined"
-                        sx={{ mb: 2, alignItems: 'center' }}
-                        action={<Button color="inherit" size="small" onClick={handleLevarInoperantes} disabled={busy} sx={{ textTransform: 'none', fontWeight: 700, whiteSpace: 'nowrap' }}>Levar para lá</Button>}
-                    >
-                        {unidades(resumo.inoperantes)} inoperante(s): {inopFaltando} ainda fora de {localInoperantes.nome}, o local de inoperantes.
+                    <Alert severity="info" variant="outlined" sx={{ mb: 2 }}>
+                        {inopFaltando === 1 ? '1 unidade inoperante está' : `${inopFaltando} unidades inoperantes estão`} fora {artigo.de} {localInoperantes.nome}
+                        {ondeEmReparo.length > 0 ? ` (em reparo: ${ondeEmReparo.join(', ')})` : ''}.
+                        {' '}{inopFaltando === 1 ? 'Continua inoperante' : 'Continuam inoperantes'} até o retorno do reparo ser registrado.
+                        <Button size="small" onClick={handleLevarInoperantes} disabled={busy} sx={{ display: 'block', mt: 0.5, ml: -0.75, minHeight: 36, textTransform: 'none', fontWeight: 700 }}>
+                            Levar {artigo.para} {localInoperantes.nome}
+                        </Button>
                     </Alert>
                 )}
 
@@ -411,6 +421,7 @@ export default function MaterialLocalDialog({ open, onClose, material, loggedUse
 
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 2 }}>
                     Cautela e devolução não mudam o local: ele indica onde o material fica guardado.
+                    {resumo.inoperantes > 0 ? ' Mudar o local também não muda o estado: um inoperante só volta a operante quando o retorno do reparo é registrado.' : ''}
                 </Typography>
             </DialogContent>
 

@@ -513,23 +513,24 @@ export async function definirQuantidadeNoLocal({ material, local, quantidade, us
         targetName: material.description,
         details: { local: local.nome, de: anterior, para: qtd, motivo: motivo || null },
     });
-    const inoperancia = await aplicarHookLocalInoperantes({ material, locais: [local], userId, userName });
+    const inoperancia = await aplicarHookLocalInoperantes({ material, locais: [local], retiradas: local.inoperantes ? anterior - qtd : 0, userId, userName });
     return { anterior, atual: qtd, inoperancia };
 }
 
 /**
- * Depois de gravar em material_locais: se algum dos locais envolvidos e o de
- * inoperantes, a quantidade inoperante do material passa a refletir o que esta la
- * (e vice-versa). Import dinamico para evitar ciclo com inoperanciaService.
+ * Depois de gravar em material_locais: se algum dos locais envolvidos e o de inoperantes,
+ * as unidades guardadas la A MAIS passam a inoperantes. Tirar de la (`retiradas`) nao muda
+ * o estado: a unidade so foi para outro lugar (ver aplicarInoperanciaPeloLocal).
+ * Import dinamico para evitar ciclo com inoperanciaService.
  */
-async function aplicarHookLocalInoperantes({ material, locais, userId, userName }) {
+async function aplicarHookLocalInoperantes({ material, locais, retiradas = 0, userId, userName }) {
     const inop = (locais || []).find(l => l?.inoperantes);
     if (!inop || !material?.id) return null;
     try {
         const snap = await getDoc(doc(db, 'material_locais', idAlocacao(material.id, inop.id)));
         const unidades = snap.exists() ? Number(snap.data().quantidade) || 0 : 0;
         const { aplicarInoperanciaPeloLocal } = await import('./inoperanciaService');
-        return await aplicarInoperanciaPeloLocal({ material, unidadesNoLocalInoperantes: unidades, localNome: inop.nome, userId, userName });
+        return await aplicarInoperanciaPeloLocal({ material, unidadesNoLocalInoperantes: unidades, retiradas: Math.max(0, retiradas), localNome: inop.nome, userId, userName });
     } catch (e) {
         console.error('Erro ao sincronizar inoperância pela prateleira:', e);
         return null;
@@ -626,8 +627,14 @@ export async function guardarNoLocal({ material, local, quantidade, origemLocal,
         if ((mov?.movidas || 0) < entrada) throw new Error(`As unidades em ${origemLocal.nome} mudaram enquanto a janela estava aberta. Confira as quantidades e tente de novo.`);
         const resto = qtd - entrada;
         const r = resto > 0 ? await adicionarNoLocal({ material: atualizado, local, quantidade: resto, userId, userName, motivo }) : null;
-        const delta = (mov?.inoperancia?.delta || 0) + (r?.inoperancia?.delta || 0);
-        return { ...(r || {}), inoperancia: delta ? { delta } : null, entrada: 0, movidas: entrada, origem: origemLocal.nome, totalAntes, totalDepois };
+        // Um dos dois passos pode ter mexido no local de inoperantes (saiu de la ou entrou la)
+        const partes = [mov?.inoperancia, r?.inoperancia].filter(Boolean);
+        const inoperancia = partes.length === 0 ? null : {
+            delta: partes.reduce((s, p) => s + (p.delta || 0), 0),
+            retiradas: partes.reduce((s, p) => s + (p.retiradas || 0), 0),
+            qtdInoperante: partes[partes.length - 1].qtdInoperante,
+        };
+        return { ...(r || {}), inoperancia, entrada: 0, movidas: entrada, origem: origemLocal.nome, totalAntes, totalDepois };
     }
     // A tela calculou que cabia nas unidades sem local, mas os dados mudaram: nao sobe o estoque por conta propria.
     if (entrada > 0 && !permitirEntrada) {
@@ -705,7 +712,7 @@ export async function moverEntreLocais({ material, deLocal, paraLocal, quantidad
         targetName: material.description,
         details: { de: deLocal.nome, para: paraLocal.nome, quantidade: mover, motivo: motivo || null },
     });
-    const inoperancia = await aplicarHookLocalInoperantes({ material, locais: [deLocal, paraLocal], userId, userName });
+    const inoperancia = await aplicarHookLocalInoperantes({ material, locais: [deLocal, paraLocal], retiradas: deLocal.inoperantes ? mover : 0, userId, userName });
     return { movidas: mover, inoperancia };
 }
 

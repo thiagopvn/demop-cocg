@@ -248,7 +248,7 @@ export default function LocalDialog({ open, onClose, local = null, tipos = [], l
                                         <ReportProblem sx={{ fontSize: 16, color: 'error.main' }} /> Local de materiais inoperantes
                                     </Typography>
                                     <Typography variant="caption" color="text.secondary">
-                                        Unidades marcadas como inoperantes são levadas automaticamente para cá.
+                                        Unidades marcadas como inoperantes são levadas automaticamente para cá. Tirar daqui não devolve a operante: isso só acontece quando o retorno do reparo é registrado.
                                     </Typography>
                                 </Box>
                             }
