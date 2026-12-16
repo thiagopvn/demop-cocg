@@ -45,6 +45,8 @@ import { FiltroPilulas } from "../../components/pesquisa/PesquisaUi";
 import PassarCadastroDialog from "../../dialogs/PassarCadastroDialog";
 import { agruparRepetidos, cadastroComMesmoRg, chaveRg, contarCautelasAbertas } from "../../services/cadastroService";
 import { papelAntigo } from "../../utils/papeis";
+import { useMensagensCobranca } from "../../hooks/useCautelasAbertas";
+import { linkWhatsApp } from "../../services/cautelaService";
 
 const PontoOnline = ({ online, children }) => (
   <Badge overlap="circular" anchorOrigin={{ vertical: "bottom", horizontal: "right" }} variant="dot" invisible={!online} sx={{ "& .MuiBadge-badge": { bgcolor: "#22c55e", boxShadow: "0 0 0 2px #fff", width: 11, height: 11, borderRadius: "50%" } }}>
@@ -57,6 +59,17 @@ const fmtAcesso = (p) => {
   const d = (p.ultimo_logout || p.ultima_atividade || p.ultimo_login)?.toDate?.();
   return d ? `Último acesso ${d.toLocaleDateString("pt-BR")} ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : "Sem registro";
 };
+
+/** Componente à parte: só lê as cautelas em aberto com o painel do militar aberto. */
+function WhatsAppCobranca({ militar }) {
+  const textos = useMensagensCobranca();
+  const href = textos && linkWhatsApp(militar.telefone, textos.get(militar.id));
+  return href && (
+    <Button component="a" href={href} target="_blank" rel="noopener noreferrer" size="small" startIcon={<WhatsAppIcon />} sx={{ mt: 1.5, borderRadius: 2, textTransform: "none", fontWeight: 700, color: "#128C7E" }}>
+      Chamar no WhatsApp
+    </Button>
+  );
+}
 
 const ORDEM_PAPEIS = ["admingeral", "admin", "chefe", "BensPatrimoniais", "user"];
 
@@ -840,11 +853,7 @@ export default function Usuario() {
                     </Box>
                   </Box>
                 ))}
-                {detalhe.telefone && (
-                  <Button component="a" href={`https://wa.me/55${String(detalhe.telefone).replace(/\D/g, "")}`} target="_blank" rel="noopener noreferrer" size="small" startIcon={<WhatsAppIcon />} sx={{ mt: 1.5, borderRadius: 2, textTransform: "none", fontWeight: 700, color: "#128C7E" }}>
-                    Chamar no WhatsApp
-                  </Button>
-                )}
+                <WhatsAppCobranca militar={detalhe} />
               </Box>
               {detalhe.id !== userId && (
                 <Box sx={{ px: 2, pt: 2, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1 }}>

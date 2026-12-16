@@ -8,6 +8,7 @@ import { collection, doc, getDocs, orderBy, query, updateDoc, where } from 'fire
 import db from '../../firebase/db';
 import { exportarMovimentacoes } from '../../firebase/xlsx';
 import useCurrentUser from '../../hooks/useCurrentUser';
+import { useMensagensCobranca } from '../../hooks/useCautelasAbertas';
 import { useDebounce } from '../../hooks/useDebounce';
 import { fmtData, fmtHora, paraData } from '../../utils/cautelaPrazo';
 import { normalizar } from '../../components/dashboard/painelUtils';
@@ -73,6 +74,7 @@ function ObservacaoInline({ mov, podeEditar, onSalva }) {
 export default function EntradasSaidas() {
     const [params, setParams] = useSearchParams();
     const currentUser = useCurrentUser();
+    const textosWhatsApp = useMensagensCobranca();
     const aba = params.get('aba') === 'saidas' ? 'saidas' : 'entradas';
 
     const [dados, setDados] = useState({ entradas: null, saidas: null });
@@ -169,7 +171,7 @@ export default function EntradasSaidas() {
                 render: (m) => (
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                         <Typography variant="body2" sx={{ ...clamp(2) }}>{m.user_name || '—'}</Typography>
-                        <BotaoWhatsApp telefone={m.telefone_responsavel} />
+                        {textosWhatsApp && <BotaoWhatsApp telefone={m.telefone_responsavel} texto={textosWhatsApp.get(m.user)} />}
                     </Box>
                 ),
             },

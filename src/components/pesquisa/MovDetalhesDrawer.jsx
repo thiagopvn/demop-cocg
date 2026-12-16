@@ -7,6 +7,7 @@ import { TipoRotulo, StatusRotulo, AssinaturaRotulo, BotaoWhatsApp, infoTipo } f
 import { PrazoChip } from '../cautelas/PrazoCautela';
 import Comentarios from '../cautelas/Comentarios';
 import { diasDesde, fmtDataHora, isCautelaAberta, paraData } from '../../utils/cautelaPrazo';
+import { useMensagensCobranca } from '../../hooks/useCautelasAbertas';
 import useReparosDoMaterial from '../../hooks/useReparosDoMaterial';
 import { ehReparo, localDoReparo, seiDoReparo } from '../../utils/reparos';
 import ReparosDoMaterial, { ListaAnexos, SeiCopiavel } from '../reparos/ReparoPecas';
@@ -29,6 +30,12 @@ function Bloco({ titulo, children }) {
             {children}
         </Box>
     );
+}
+
+/** Componente à parte: só lê as cautelas em aberto com o painel aberto. */
+function WhatsAppCobranca({ mov }) {
+    const textos = useMensagensCobranca();
+    return textos && <BotaoWhatsApp telefone={mov.telefone_responsavel} texto={textos.get(mov.user)} />;
 }
 
 /**
@@ -157,7 +164,7 @@ export default function MovDetalhesDrawer({ open, mov, onClose, acoes, podeEdita
                         {mov.user_name ? (
                             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                                 <span>{mov.user_name}{mov.user_rg ? ` · RG ${mov.user_rg}` : ''}</span>
-                                <BotaoWhatsApp telefone={mov.telefone_responsavel} />
+                                <WhatsAppCobranca mov={mov} />
                             </Box>
                         ) : null}
                     </Linha>

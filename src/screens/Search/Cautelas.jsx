@@ -16,6 +16,7 @@ import { textoCobranca } from '../../services/chatService';
 import {
     PRAZO_CAUTELA_DIAS, VALIDADE_JUSTIFICATIVA_DIAS, aplicarComentario, comentariosDe, diasDesde, fmtData, fmtHora, paraData, situacaoPrazo,
 } from '../../utils/cautelaPrazo';
+import { mensagensCobranca } from '../../utils/cobrancaWhatsApp';
 import { normalizar } from '../../components/dashboard/painelUtils';
 import { CampoBusca, FiltroPilulas, StatusRotulo, AssinaturaRotulo, BotaoWhatsApp, clamp } from '../../components/pesquisa/PesquisaUi';
 import ResultList from '../../components/pesquisa/ResultList';
@@ -53,6 +54,7 @@ export default function Cautelas() {
     const currentUser = useCurrentUser();
     const agora = useAgora();
     const { cautelas: abertas, loading: carregandoAbertas, erro: erroAbertas } = useCautelasAbertas();
+    const textosWhatsApp = useMemo(() => (carregandoAbertas || erroAbertas ? null : mensagensCobranca(abertas, agora)), [abertas, carregandoAbertas, erroAbertas, agora]);
 
     const abaParam = params.get('aba');
     const fParam = params.get('f');
@@ -238,7 +240,7 @@ export default function Cautelas() {
                         <Typography variant="caption" sx={{ display: 'block', color: 'error.main', fontWeight: 700 }}>cadastro apagado</Typography>
                     )}
                 </Box>
-                <BotaoWhatsApp telefone={m.telefone_responsavel} />
+                {textosWhatsApp && <BotaoWhatsApp telefone={m.telefone_responsavel} texto={textosWhatsApp.get(m.user)} />}
             </Box>
         ),
     };
@@ -306,7 +308,7 @@ export default function Cautelas() {
                     <Typography variant="body2" color="text.secondary" noWrap>{m.quantity} un. · {m.user_name || '—'}</Typography>
                 </Box>
                 <Box sx={{ display: 'flex', alignItems: 'center', mr: -1, mt: -0.5 }} onClick={(e) => e.stopPropagation()}>
-                    <BotaoWhatsApp telefone={m.telefone_responsavel} />
+                    {textosWhatsApp && <BotaoWhatsApp telefone={m.telefone_responsavel} texto={textosWhatsApp.get(m.user)} />}
                     {acoesLinha(m)}
                 </Box>
             </Box>
@@ -329,7 +331,7 @@ export default function Cautelas() {
     );
 
     const m = menu?.mov;
-    const cobrancaWpp = m && m.status === 'cautelado' ? linkWhatsApp(m.telefone_responsavel, textoCobranca(m.user_name, m, m.signed ? 'devolucao' : 'assinatura')) : null;
+    const cobrancaWpp = m && m.status === 'cautelado' ? linkWhatsApp(m.telefone_responsavel, m.signed ? textosWhatsApp?.get(m.user) : textoCobranca(m.user_name, m, 'assinatura')) : null;
 
     const filtros = [
         { valor: 'abertas', label: 'Em aberto', contagem: carregandoAbertas ? undefined : contagens.abertas },
@@ -402,7 +404,7 @@ export default function Cautelas() {
                 )}
                 {cobrancaWpp && (
                     <MenuItem component="a" href={cobrancaWpp} target="_blank" rel="noopener noreferrer" onClick={fecharMenu}>
-                        <ListItemIcon><WhatsApp fontSize="small" sx={{ color: '#25D366' }} /></ListItemIcon><ListItemText>Cobrar pelo WhatsApp</ListItemText>
+                        <ListItemIcon><WhatsApp fontSize="small" sx={{ color: '#25D366' }} /></ListItemIcon><ListItemText>{m.signed ? 'Cobrar a devolução (WhatsApp)' : 'Cobrar a assinatura (WhatsApp)'}</ListItemText>
                     </MenuItem>
                 )}
                 {podePassar && m?.user && apagados.has(m.user) && (

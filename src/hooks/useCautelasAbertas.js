@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import db from '../firebase/db';
 import { paraData } from '../utils/cautelaPrazo';
+import { mensagensCobranca } from '../utils/cobrancaWhatsApp';
 
 const porDataDesc = (a, b) => (paraData(b.date)?.getTime() || 0) - (paraData(a.date)?.getTime() || 0);
 
@@ -41,6 +42,16 @@ export function useReparosAbertos() {
     }, []);
 
     return estado;
+}
+
+/**
+ * Mensagem de cobrança do WhatsApp de cada militar (Map id → texto). null enquanto carrega ou se
+ * a leitura falhar: sem a lista o botão não aparece, porque conversa vazia quer dizer "não deve nada".
+ */
+export function useMensagensCobranca() {
+    const { cautelas, loading, erro } = useCautelasAbertas();
+    const agora = useAgora();
+    return useMemo(() => (loading || erro ? null : mensagensCobranca(cautelas, agora)), [cautelas, loading, erro, agora]);
 }
 
 /** Atualiza um "agora" de tempos em tempos para os prazos não ficarem parados na tela. */

@@ -6,7 +6,7 @@ import { collection, getDocs, orderBy, query, where } from 'firebase/firestore';
 import db from '../../firebase/db';
 import { exportarMovimentacoes } from '../../firebase/xlsx';
 import useCurrentUser from '../../hooks/useCurrentUser';
-import { useAgora } from '../../hooks/useCautelasAbertas';
+import { useAgora, useMensagensCobranca } from '../../hooks/useCautelasAbertas';
 import { useUsuariosPesquisa } from '../../hooks/useListasPesquisa';
 import { aplicarComentario, fmtData, fmtHora, isCautelaAberta, paraData, situacaoPrazo } from '../../utils/cautelaPrazo';
 import { linkCobranca } from '../../services/cautelaService';
@@ -32,6 +32,7 @@ export default function PesquisaMilitar() {
     const { itens: usuarios, loading: carregandoUsuarios } = useUsuariosPesquisa();
     const currentUser = useCurrentUser();
     const agora = useAgora();
+    const textosWhatsApp = useMensagensCobranca();
 
     const id = params.get('id');
     const militar = useMemo(() => usuarios.find((u) => u.id === id) || null, [usuarios, id]);
@@ -155,7 +156,7 @@ export default function PesquisaMilitar() {
                 subtitulo={(
                     <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap', fontVariantNumeric: 'tabular-nums' }}>
                         {[militar.posto, militar.rg && `RG ${militar.rg}`, militar.OBM, ROLE_LABELS[militar.role], militar.telefone].filter(Boolean).join(' · ')}
-                        <BotaoWhatsApp telefone={militar.telefone} />
+                        {textosWhatsApp && <BotaoWhatsApp telefone={militar.telefone} texto={textosWhatsApp.get(militar.id)} />}
                     </Box>
                 )}
                 acoes={(

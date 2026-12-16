@@ -7,7 +7,7 @@ import db from '../../firebase/db';
 import { useMaterials } from '../../contexts/MaterialContext';
 import { exportarMovimentacoes } from '../../firebase/xlsx';
 import useCurrentUser from '../../hooks/useCurrentUser';
-import { useAgora } from '../../hooks/useCautelasAbertas';
+import { useAgora, useMensagensCobranca } from '../../hooks/useCautelasAbertas';
 import { getQtdInoperante, getTotalUnidades } from '../../utils/materialStatus';
 import { aplicarComentario, fmtData, fmtHora, isCautelaAberta, paraData } from '../../utils/cautelaPrazo';
 import { linkCobranca } from '../../services/cautelaService';
@@ -34,6 +34,7 @@ export default function PesquisaMaterial() {
     const { materials, loading: carregandoMateriais } = useMaterials();
     const currentUser = useCurrentUser();
     const agora = useAgora();
+    const textosWhatsApp = useMensagensCobranca(); // tudo o que está com o militar, não só este material
 
     const id = params.get('id');
     const material = useMemo(() => materials.find((m) => m.id === id) || null, [materials, id]);
@@ -113,7 +114,7 @@ export default function PesquisaMaterial() {
                         <Typography variant="body2" sx={{ fontWeight: 700, ...clamp(2) }}>{m.user_name || '—'}</Typography>
                         {m.user_rg && <Typography variant="caption" color="text.secondary">RG {m.user_rg}</Typography>}
                     </Box>
-                    <BotaoWhatsApp telefone={m.telefone_responsavel} />
+                    {textosWhatsApp && <BotaoWhatsApp telefone={m.telefone_responsavel} texto={textosWhatsApp.get(m.user)} />}
                 </Box>
             ),
         },
