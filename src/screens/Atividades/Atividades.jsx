@@ -77,6 +77,7 @@ import { ACTION_LABELS, ACTION_COLORS, logAudit } from '../../firebase/auditLog'
 import { descreverLog, textoBuscaLog } from '../../utils/auditDescriptions';
 import { reconcileTaskProgress } from '../../firebase/taskProgress';
 import { useDebounce } from '../../hooks/useDebounce';
+import { dataParaInput } from '../../services/orcamentoService';
 import MenuContext from '../../contexts/MenuContext';
 import PrivateRoute from '../../contexts/PrivateRoute';
 import { useTheme } from '@mui/material/styles';
@@ -224,6 +225,7 @@ export default function Atividades() {
     const [filterUser, setFilterUser] = useState('all');
     const [filterAction, setFilterAction] = useState('all');
     const [filterPeriod, setFilterPeriod] = useState('all');
+    const [filterDate, setFilterDate] = useState(''); // AAAA-MM-DD; quando preenchida, vale no lugar do periodo
     const [tabValue, setTabValue] = useState(0);
     const [sortField, setSortField] = useState('timestamp');
     const [sortDirection, setSortDirection] = useState('desc');
@@ -326,7 +328,14 @@ export default function Atividades() {
         setLoading(true);
 
         let q;
-        if (filterPeriod === 'all') {
+        if (filterDate) {
+            q = query(
+                collection(db, 'audit_logs'),
+                where('timestamp', '>=', Timestamp.fromDate(new Date(`${filterDate}T00:00:00`))),
+                where('timestamp', '<=', Timestamp.fromDate(new Date(`${filterDate}T23:59:59.999`))),
+                orderBy('timestamp', 'desc')
+            );
+        } else if (filterPeriod === 'all') {
             q = query(
                 collection(db, 'audit_logs'),
                 orderBy('timestamp', 'desc')
@@ -356,7 +365,7 @@ export default function Atividades() {
         });
 
         return () => unsubscribe();
-    }, [userRole, filterPeriod]);
+    }, [userRole, filterPeriod, filterDate]);
 
     // Usuarios unicos
     const uniqueUsers = useMemo(() => {
@@ -499,7 +508,7 @@ export default function Atividades() {
         const totalUsers = uniqueUsers.length;
         const todayStart = new Date();
         todayStart.setHours(0, 0, 0, 0);
-        const todayActions = logs.filter(l => {
+        const todayActions = filterDate ? totalActions : logs.filter(l => {
             const t = l.timestamp?.toDate?.();
             return t && t >= todayStart;
         }).length;
@@ -507,7 +516,7 @@ export default function Atividades() {
         const materialConferences = logs.filter(l => l.action === 'material_update').length;
 
         return { totalActions, totalUsers, todayActions, materialConferences };
-    }, [logs, uniqueUsers]);
+    }, [logs, uniqueUsers, filterDate]);
 
     const handleSort = (field) => {
         if (sortField === field) {
@@ -621,6 +630,37 @@ export default function Atividades() {
         return <Icon fontSize="small" />;
     };
 
+    // Periodo e data valem para as duas abas; escolher um desfaz o outro
+    const filtroPeriodo = (
+        <>
+            <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 150 } }}>
+                <InputLabel>Periodo</InputLabel>
+                <Select
+                    value={filterPeriod}
+                    label="Periodo"
+                    onChange={(e) => { setFilterPeriod(e.target.value); setFilterDate(''); }}
+                >
+                    <MenuItem value="all">Todos</MenuItem>
+                    <MenuItem value="7">Ultimos 7 dias</MenuItem>
+                    <MenuItem value="15">Ultimos 15 dias</MenuItem>
+                    <MenuItem value="30">Ultimos 30 dias</MenuItem>
+                    <MenuItem value="60">Ultimos 60 dias</MenuItem>
+                    <MenuItem value="90">Ultimos 90 dias</MenuItem>
+                    <MenuItem value="365">Ultimo ano</MenuItem>
+                </Select>
+            </FormControl>
+            <TextField
+                size="small"
+                type="date"
+                label="Data"
+                value={filterDate}
+                onChange={(e) => { setFilterDate(e.target.value); setFilterPeriod('all'); }}
+                slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: dataParaInput(new Date()) } }}
+                sx={{ minWidth: { xs: '100%', sm: 160 } }}
+            />
+            {filterDate && <Button size="small" startIcon={<Clear />} onClick={() => setFilterDate('')}>Limpar data</Button>}
+        </>
+    );
 
     return (
         <PrivateRoute allowedRoles={['admingeral']}>
@@ -667,7 +707,7 @@ export default function Atividades() {
                                 </Box>
                                 <Box>
                                     <Typography variant="h5" fontWeight={700} color="#ff9800">{globalStats.todayActions}</Typography>
-                                    <Typography variant="caption" color="text.secondary">Acoes hoje</Typography>
+                                    <Typography variant="caption" color="text.secondary">{filterDate ? `Acoes em ${filterDate.split('-').reverse().join('/')}` : 'Acoes hoje'}</Typography>
                                 </Box>
                             </Box>
                         </StatCard>
@@ -732,22 +772,7 @@ export default function Atividades() {
                     {tabValue === 0 && (
                         <Box>
                             <Box sx={{ mb: 2, display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 2, flexWrap: 'wrap', alignItems: { xs: 'stretch', sm: 'center' } }}>
-                                <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 150 } }}>
-                                    <InputLabel>Periodo</InputLabel>
-                                    <Select
-                                        value={filterPeriod}
-                                        label="Periodo"
-                                        onChange={(e) => setFilterPeriod(e.target.value)}
-                                    >
-                                        <MenuItem value="all">Todos</MenuItem>
-                                        <MenuItem value="7">Ultimos 7 dias</MenuItem>
-                                        <MenuItem value="15">Ultimos 15 dias</MenuItem>
-                                        <MenuItem value="30">Ultimos 30 dias</MenuItem>
-                                        <MenuItem value="60">Ultimos 60 dias</MenuItem>
-                                        <MenuItem value="90">Ultimos 90 dias</MenuItem>
-                                        <MenuItem value="365">Ultimo ano</MenuItem>
-                                    </Select>
-                                </FormControl>
+                                {filtroPeriodo}
                             </Box>
 
                             {loading ? (
@@ -953,6 +978,8 @@ export default function Atividades() {
                                         {uniqueUsers.map(u => (
                                             <MenuItem key={u.id} value={u.id}>{u.name}</MenuItem>
                                         ))}
+                                        {/* sem registro no dia/periodo: o escolhido segue visivel, senao o filtro age escondido */}
+                                        {filterUser !== 'all' && !uniqueUsers.some(u => u.id === filterUser) && <MenuItem value={filterUser}>{infoMilitar(filterUser).nome}</MenuItem>}
                                     </Select>
                                 </FormControl>
                                 <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 180 } }}>
@@ -966,24 +993,10 @@ export default function Atividades() {
                                         {uniqueActions.map(a => (
                                             <MenuItem key={a} value={a}>{ACTION_LABELS[a] || a}</MenuItem>
                                         ))}
+                                        {filterAction !== 'all' && !uniqueActions.includes(filterAction) && <MenuItem value={filterAction}>{ACTION_LABELS[filterAction] || filterAction}</MenuItem>}
                                     </Select>
                                 </FormControl>
-                                <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 150 } }}>
-                                    <InputLabel>Periodo</InputLabel>
-                                    <Select
-                                        value={filterPeriod}
-                                        label="Periodo"
-                                        onChange={(e) => setFilterPeriod(e.target.value)}
-                                    >
-                                        <MenuItem value="all">Todos</MenuItem>
-                                        <MenuItem value="7">Ultimos 7 dias</MenuItem>
-                                        <MenuItem value="15">Ultimos 15 dias</MenuItem>
-                                        <MenuItem value="30">Ultimos 30 dias</MenuItem>
-                                        <MenuItem value="60">Ultimos 60 dias</MenuItem>
-                                        <MenuItem value="90">Ultimos 90 dias</MenuItem>
-                                        <MenuItem value="365">Ultimo ano</MenuItem>
-                                    </Select>
-                                </FormControl>
+                                {filtroPeriodo}
                                 <Chip
                                     icon={<FilterList />}
                                     label={`${filteredLogs.length} registro${filteredLogs.length !== 1 ? 's' : ''}`}
@@ -1065,7 +1078,7 @@ export default function Atividades() {
                                                 </TableRow>
                                             </StyledTableHead>
                                             <TableBody>
-                                                {filteredLogs.slice(0, 200).map((log) => {
+                                                {(filterDate ? filteredLogs : filteredLogs.slice(0, 200)).map((log) => {
                                                     const desc = descreverLog(log);
                                                     const data = log.timestamp?.toDate?.();
                                                     const cor = ACTION_COLORS[log.action] || '#666';
@@ -1154,7 +1167,7 @@ export default function Atividades() {
                                             </TableBody>
                                         </Table>
                                     </Box>
-                                    {filteredLogs.length > 200 && (
+                                    {!filterDate && filteredLogs.length > 200 && (
                                         <Box sx={{ p: 2, textAlign: 'center' }}>
                                             <Typography variant="body2" color="text.secondary">
                                                 Exibindo 200 de {filteredLogs.length} registros. Use os filtros para refinar a busca.
