@@ -398,6 +398,10 @@ export const getTheme = (mode = 'light') => {
             borderRadius: 0,
             boxShadow: '4px 0 24px rgba(0,0,0,0.08)',
           },
+          // Gaveta que abre por cima da tela (detalhes, filtros) fica no nível das janelas:
+          // acima da barra do topo e da barra de navegação do celular (1250), senão o botão
+          // de fechar e o rodapé com as ações ficam escondidos atrás delas.
+          modal: { zIndex: baseTheme.zIndex.modal },
           // Gavetas laterais e do topo começam abaixo da barra de status
           paperAnchorLeft: { paddingTop: 'env(safe-area-inset-top, 0px)' },
           paperAnchorRight: { paddingTop: 'env(safe-area-inset-top, 0px)' },
