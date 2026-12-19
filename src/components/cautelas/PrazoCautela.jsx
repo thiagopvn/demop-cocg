@@ -22,6 +22,13 @@ export function PrazoChip({ mov, agora, size = 'small', sx }) {
             </Tooltip>
         );
     }
+    if (s.codigo === 'prazo_longo') {
+        return (
+            <Tooltip title={`${mov.prazo_longo.motivo}. Fora da cobrança de devolução até ${fmtData(s.venceEm)}.`}>
+                <Chip size={size} variant="outlined" label={`${s.dias === 0 ? 'hoje' : dias(s.dias)} · prazo longo`} sx={{ fontWeight: 700, ...sx }} />
+            </Tooltip>
+        );
+    }
     if (s.codigo === 'justificada') {
         return (
             <Tooltip title={`Justificada em ${fmtDataHora(s.justificadaEm)}. Volta a ficar atrasada em ${fmtData(s.validaAte)} se ninguém comentar.`}>
@@ -30,7 +37,7 @@ export function PrazoChip({ mov, agora, size = 'small', sx }) {
         );
     }
     return (
-        <Tooltip title={s.justificativaVencida ? `A justificativa venceu em ${fmtData(s.validaAte)}. Comente de novo ou cobre a devolução.` : `Passou do prazo de ${PRAZO_CAUTELA_DIAS} dias em ${fmtData(s.venceEm)}. Comente o motivo ou cobre a devolução.`}>
+        <Tooltip title={s.justificativaVencida ? `A justificativa venceu em ${fmtData(s.validaAte)}. Comente de novo ou cobre a devolução.` : `${mov.prazo_longo ? 'O prazo longo terminou' : `Passou do prazo de ${PRAZO_CAUTELA_DIAS} dias`} em ${fmtData(s.venceEm)}. Comente o motivo ou cobre a devolução.`}>
             <Chip size={size} color="error" label={`${dias(s.dias)} · atrasada`} sx={{ fontWeight: 700, ...sx }} />
         </Tooltip>
     );
@@ -43,7 +50,8 @@ const dataCurta = (v) => {
 
 /**
  * Coluna "Comentários" das listas: o último comentário (autor e hora), quantos há e o botão
- * para comentar. Em cautela fora do prazo, diz se está justificada e até quando.
+ * para comentar. Em cautela fora do prazo, diz se está justificada e até quando; na de prazo
+ * longo, o motivo e a data prevista.
  */
 export function ComentarioCelula({ mov, agora, onComentar }) {
     const s = situacaoPrazo(mov, agora);
@@ -54,8 +62,10 @@ export function ComentarioCelula({ mov, agora, onComentar }) {
     // O atraso em si já aparece no selo do prazo; aqui só o que o selo não diz
     const tom = (cor) => (t) => t.palette[cor][t.palette.mode === 'dark' ? 'light' : 'dark'];
     let prazo = null;
-    if (s.codigo === 'justificada') prazo = { cor: tom('warning'), texto: `Justificada até ${fmtData(s.validaAte)}` };
+    if (s.codigo === 'prazo_longo') prazo = { cor: 'text.secondary', texto: `${mov.prazo_longo.motivo} · até ${fmtData(s.venceEm)}` };
+    else if (s.codigo === 'justificada') prazo = { cor: tom('warning'), texto: `Justificada até ${fmtData(s.validaAte)}` };
     else if (semJustificativa && s.justificativaVencida) prazo = { cor: tom('error'), texto: 'A justificativa venceu' };
+    else if (semJustificativa && mov.prazo_longo) prazo = { cor: tom('error'), texto: `${mov.prazo_longo.motivo}: o prazo longo terminou em ${fmtData(s.venceEm)}` };
 
     return (
         <Box onClick={(e) => e.stopPropagation()} sx={{ minWidth: 0, cursor: 'default' }}>

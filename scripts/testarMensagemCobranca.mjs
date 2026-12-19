@@ -18,4 +18,11 @@ const abre = (h, min) => mensagensCobranca(abertas, as(h, min)).get('b').split('
 assert.deepEqual([abre(4, 59), abre(5), abre(11, 59), abre(12), abre(17, 59), abre(18)], ['Boa noite', 'Bom dia', 'Bom dia', 'Boa tarde', 'Boa tarde', 'Boa noite']);
 assert.ok(mensagensCobranca([c('x', 'CORDA', 1, { date: null, quantity: undefined })], as(9)).get('x').includes('1. CORDA – 1 un.\n'));
 
+// Prazo longo fica fora da mensagem; quem só tem prazo longo não tem mensagem de cobrança
+const longo = (user, material) => c(user, material, 2, { type: 'cautela', status: 'cautelado', prazo_longo: { motivo: 'Curso', ate: new Date(2027, 2, 15, 23, 59, 59) } });
+const comLongo = [...abertas, longo('a', 'GPS'), longo('z', 'RADIO')];
+assert.equal(mensagensCobranca(comLongo, as(9)).get('a'), a);
+assert.ok(!mensagensCobranca(comLongo, as(9)).has('z'));
+assert.ok(mensagensCobranca(comLongo, new Date(2027, 2, 16, 9)).get('z').includes('1. RADIO'), 'passou da data, volta a ser cobrada');
+
 console.log(`${a}\n\nOK`);

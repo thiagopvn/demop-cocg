@@ -1,4 +1,4 @@
-import { situacaoPrazo, paraData, diasDesde, fmtDataHora, comentariosDe } from '../utils/cautelaPrazo';
+import { situacaoPrazo, paraData, diasDesde, fmtData, fmtDataHora, comentariosDe } from '../utils/cautelaPrazo';
 
 // xlsx (~290 kB) é carregado sob demanda no momento da exportação,
 // para não pesar o carregamento inicial das telas que importam este módulo
@@ -89,7 +89,7 @@ export const exportarMovimentacoes = async (movimentacoes, nomeArquivo) => {
             cautelado: 'Em aberto', devolvido: 'Devolvido', transferido: 'Transferido', emEstoque: 'No estoque',
             descartado: 'Saída concluída', emReparo: 'Em reparo', devolvidaDeReparo: 'Voltou do reparo', 'em Reparo': 'Reparo (registro antigo)', alocado: 'Alocado', pendente: 'Pendente',
         };
-        const PRAZO = { no_prazo: 'No prazo', atrasada: 'Atrasada', justificada: 'Justificada' };
+        const PRAZO = { no_prazo: 'No prazo', prazo_longo: 'Prazo longo', atrasada: 'Atrasada', justificada: 'Justificada' };
         const dataHora = (v) => { const d = paraData(v); return d ? d.toLocaleString('pt-BR') : ''; };
 
         const dadosFormatados = movimentacoes.map(mov => {
@@ -115,6 +115,7 @@ export const exportarMovimentacoes = async (movimentacoes, nomeArquivo) => {
                 'Recebido por': mov.devolvido_por_nome || '',
                 'Dias em aberto': (mov.type === 'cautela' || mov.type === 'reparo') && paraData(mov.date) ? diasDesde(mov.date, fim) : '',
                 'Prazo': PRAZO[prazo.codigo] || '',
+                'Prazo longo': mov.prazo_longo ? `${mov.prazo_longo.motivo} (até ${fmtData(mov.prazo_longo.ate)})` : '',
                 'Último comentário': ultimo?.texto || '',
                 'Comentado por': ultimo?.autor_nome || '',
                 'Comentado em': ultimo?.em ? fmtDataHora(ultimo.em) : '',

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import db from '../../firebase/db';
 import { getTotalUnidades, getQtdInoperante } from '../../utils/materialStatus';
+import { emPrazoLongo } from '../../utils/cautelaPrazo';
 import { resumirLocalizacao } from '../../services/localizacaoService';
 
 /* ------------------------------------------------------------------ */
@@ -401,7 +402,7 @@ export function calcularPainel({ dados, materials, locais, alocacoesPorMaterial,
                 case 'semAssinatura': return m.type === 'cautela' && m.status === 'cautelado' && !m.signed;
                 case 'emReparo': return m.type === 'reparo' && m.status === 'emReparo';
                 case 'comViatura': return Boolean(m.viatura);
-                case 'atrasadas': { if (m.type !== 'cautela' || m.status !== 'cautelado') return false; const d = toDate(m.date); return Boolean(d) && diasEntre(d, agora) > 30; }
+                case 'atrasadas': { if (m.type !== 'cautela' || m.status !== 'cautelado' || emPrazoLongo(m, agora)) return false; const d = toDate(m.date); return Boolean(d) && diasEntre(d, agora) > 30; }
                 default: return true;
             }
         },
@@ -462,7 +463,7 @@ export function calcularPainel({ dados, materials, locais, alocacoesPorMaterial,
 
     const abertasDetalhe = abertas.map(m => {
         const d = toDate(m.date);
-        return { id: m.id, material: m.material_description || '—', militar: nomeMilitar(m, usersById), militarId: m.user, quantidade: m.quantity || 0, data: d, dias: d ? diasEntre(d, agora) : 0, assinada: Boolean(m.signed) };
+        return { id: m.id, material: m.material_description || '—', militar: nomeMilitar(m, usersById), militarId: m.user, quantidade: m.quantity || 0, data: d, dias: d ? diasEntre(d, agora) : 0, longo: emPrazoLongo(m, agora), assinada: Boolean(m.signed) };
     }).sort((a, b) => b.dias - a.dias);
     const abertasPorMilitar = contar(abertas, m => m.user || m.user_name, (k, m) => nomeMilitar(m, usersById));
     const cautelasFunil = (filtros.etapa ? movsSem('etapa') : movs).filter(m => m.type === 'cautela');
@@ -571,7 +572,7 @@ export function calcularPainel({ dados, materials, locais, alocacoesPorMaterial,
             if (d && (!r.ultima || d > r.ultima)) r.ultima = d;
             if (!dentro(d, intervalo)) continue; // demais indicadores respeitam o periodo do filtro
             r.periodo += 1;
-            if (m.status === 'cautelado') { r.abertas += 1; if (d && diasEntre(d, agora) > 30) r.atrasadas += 1; }
+            if (m.status === 'cautelado') { r.abertas += 1; if (d && diasEntre(d, agora) > 30 && !emPrazoLongo(m, agora)) r.atrasadas += 1; }
             if (m.status === 'devolvido' || m.status === 'transferido') { r.devolvidas += 1; const rd = toDate(m.returned_date); if (d && rd) { r.somaDias += diasEntre(d, rd); r.nDias += 1; } }
         }
         // So entram no ranking militares com cautela dentro do periodo (ou que batem com a busca)

@@ -6,7 +6,7 @@ import db from '../../firebase/db';
 import { TipoRotulo, StatusRotulo, AssinaturaRotulo, BotaoWhatsApp, infoTipo } from './PesquisaUi';
 import { PrazoChip } from '../cautelas/PrazoCautela';
 import Comentarios from '../cautelas/Comentarios';
-import { diasDesde, fmtDataHora, isCautelaAberta, paraData } from '../../utils/cautelaPrazo';
+import { diasDesde, fmtData, fmtDataHora, isCautelaAberta, paraData } from '../../utils/cautelaPrazo';
 import { useMensagensCobranca } from '../../hooks/useCautelasAbertas';
 import useReparosDoMaterial from '../../hooks/useReparosDoMaterial';
 import { ehReparo, localDoReparo, seiDoReparo } from '../../utils/reparos';
@@ -178,6 +178,7 @@ export default function MovDetalhesDrawer({ open, mov, onClose, acoes, podeEdita
                 <Bloco titulo="Datas">
                     <Linha label="Registrada em" valor={mov.date ? fmtDataHora(mov.date) : null} />
                     <Linha label="Assinada em" valor={mov.signed_date ? fmtDataHora(mov.signed_date) : null} />
+                    <Linha label="Prazo longo" valor={mov.prazo_longo ? `${mov.prazo_longo.motivo}, até ${fmtData(mov.prazo_longo.ate)}` : null} />
                     <Linha label={mov.status === 'devolvidaDeReparo' ? 'Retornou em' : mov.status === 'transferido' ? 'Transferida em' : 'Devolvida em'} valor={devolvida ? fmtDataHora(devolvida) : null} />
                     {duracao !== null && (mov.type === 'cautela' || mov.type === 'reparo') && (
                         <Linha label={devolvida ? 'Ficou fora' : 'Em aberto há'} valor={`${duracao} ${duracao === 1 ? 'dia' : 'dias'}`} />

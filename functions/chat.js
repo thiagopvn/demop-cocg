@@ -253,6 +253,7 @@ exports.responderTransferencia = onCall({ region: REGION }, async (request) => {
         origem_movimentacao: t.movimentacaoId,
         transferencia_id: transferenciaId,
         passagens: passagens + 1, // contagem de transferencias na cadeia (maximo 3 ate voltar ao DEMOP)
+        ...(mov.prazo_longo?.ate?.toMillis() > agora.toMillis() ? { prazo_longo: mov.prazo_longo } : {}), // material de curso/evento continua fora da cobranca ate a mesma data (a que ja passou nao vai junto)
       };
       tx.set(novaRef, nova);
       tx.update(movRef, {

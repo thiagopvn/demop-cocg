@@ -8,8 +8,9 @@ import { exportarMovimentacoes } from '../../firebase/xlsx';
 import useCurrentUser from '../../hooks/useCurrentUser';
 import { useAgora, useMensagensCobranca } from '../../hooks/useCautelasAbertas';
 import { useUsuariosPesquisa } from '../../hooks/useListasPesquisa';
-import { aplicarComentario, fmtData, fmtHora, isCautelaAberta, paraData, situacaoPrazo } from '../../utils/cautelaPrazo';
+import { aplicarComentario, emPrazoLongo, fmtData, fmtHora, isCautelaAberta, paraData, situacaoPrazo } from '../../utils/cautelaPrazo';
 import { linkCobranca } from '../../services/cautelaService';
+import { BotaoPrazoLongo } from '../../dialogs/PrazoLongoDialog';
 import { PageHeader, Resumo, EstadoVazio, TipoRotulo, StatusRotulo, AssinaturaRotulo, BotaoWhatsApp, FiltroPilulas, clamp } from '../../components/pesquisa/PesquisaUi';
 import ResultList from '../../components/pesquisa/ResultList';
 import MovDetalhesDrawer from '../../components/pesquisa/MovDetalhesDrawer';
@@ -77,6 +78,7 @@ export default function PesquisaMilitar() {
         for (const m of abertas) if (situacaoPrazo(m, agora).codigo === 'atrasada') atrasadas++;
         return {
             abertas: abertas.length,
+            paraCobrar: abertas.filter((m) => !emPrazoLongo(m, agora)).length,
             semAssinatura: abertas.filter((m) => !m.signed).length,
             atrasadas,
             devolvidas: movs.filter((m) => m.type === 'cautela' && (m.status === 'devolvido' || m.status === 'transferido')).length,
@@ -119,6 +121,7 @@ export default function PesquisaMilitar() {
         {
             key: 'acoes', label: '', align: 'right', width: 56,
             render: (m) => {
+                if (m.signed && emPrazoLongo(m, agora)) return null;
                 const rotulo = m.signed ? 'Cobrar a devolução pelo chat' : 'Cobrar a assinatura pelo chat';
                 return (
                     <Tooltip title={rotulo}>
@@ -162,7 +165,7 @@ export default function PesquisaMilitar() {
                 acoes={(
                     <>
                         {resumo.semAssinatura > 0 && <Button variant="outlined" startIcon={<DrawOutlined />} onClick={() => cobrar('assinatura')} sx={{ textTransform: 'none', fontWeight: 700 }}>Cobrar a assinatura</Button>}
-                        {resumo.abertas > 0 && <Button variant="outlined" startIcon={<ForumOutlined />} onClick={() => cobrar('devolucao')} sx={{ textTransform: 'none', fontWeight: 700 }}>Cobrar a devolução</Button>}
+                        {resumo.paraCobrar > 0 && <Button variant="outlined" startIcon={<ForumOutlined />} onClick={() => cobrar('devolucao')} sx={{ textTransform: 'none', fontWeight: 700 }}>Cobrar a devolução</Button>}
                         <Tooltip title="Recarregar"><span><IconButton onClick={() => carregar(militar.id)} disabled={carregando} aria-label="Recarregar"><Refresh /></IconButton></span></Tooltip>
                         <Button variant="outlined" startIcon={<FileDownloadOutlined />} disabled={listaAtual.length === 0} onClick={() => exportarMovimentacoes(listaAtual, `movimentacoes_${militar.full_name || militar.username}`)} sx={{ textTransform: 'none', fontWeight: 700 }}>Excel</Button>
                     </>
@@ -204,6 +207,7 @@ export default function PesquisaMilitar() {
             )}
 
             <MovDetalhesDrawer open={Boolean(detalhe)} mov={detalhe} agora={agora} focoComentario={Boolean(aberto?.comentar)} onClose={() => setAberto(null)}
+                acoes={isCautelaAberta(detalhe) && <BotaoPrazoLongo mov={detalhe} onSalvo={() => carregar(id)} />}
                 podeEditarObs={role === 'admin' || role === 'admingeral'}
                 onObsSalva={(mov, novo) => setMovs((l) => l.map((x) => (x.id === mov.id ? { ...x, observacoes: novo } : x)))}
                 onComentado={(mov, registro) => setMovs((l) => l.map((x) => (x.id === mov.id ? aplicarComentario(x, registro) : x)))} />

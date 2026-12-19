@@ -9,8 +9,9 @@ import { exportarMovimentacoes } from '../../firebase/xlsx';
 import useCurrentUser from '../../hooks/useCurrentUser';
 import { useAgora, useMensagensCobranca } from '../../hooks/useCautelasAbertas';
 import { getQtdInoperante, getTotalUnidades } from '../../utils/materialStatus';
-import { aplicarComentario, fmtData, fmtHora, isCautelaAberta, paraData } from '../../utils/cautelaPrazo';
+import { aplicarComentario, emPrazoLongo, fmtData, fmtHora, isCautelaAberta, paraData } from '../../utils/cautelaPrazo';
 import { linkCobranca } from '../../services/cautelaService';
+import { BotaoPrazoLongo } from '../../dialogs/PrazoLongoDialog';
 import { PageHeader, Resumo, EstadoVazio, TipoRotulo, StatusRotulo, AssinaturaRotulo, BotaoWhatsApp, FiltroPilulas, clamp } from '../../components/pesquisa/PesquisaUi';
 import ResultList from '../../components/pesquisa/ResultList';
 import MovDetalhesDrawer from '../../components/pesquisa/MovDetalhesDrawer';
@@ -132,7 +133,7 @@ export default function PesquisaMaterial() {
         { key: 'obs', label: 'Comentários', minWidth: 240, width: 340, render: (m) => <ComentarioCelula mov={m} agora={agora} onComentar={comentar} /> },
         {
             key: 'acoes', label: '', align: 'right', width: 60,
-            render: (m) => m.user ? (
+            render: (m) => m.user && !(m.signed && emPrazoLongo(m, agora)) ? (
                 <Tooltip title={m.signed ? 'Cobrar devolução pelo chat' : 'Cobrar assinatura pelo chat'}>
                     <IconButton size="small" aria-label={m.signed ? 'Cobrar devolução pelo chat' : 'Cobrar assinatura pelo chat'} onClick={(e) => { e.stopPropagation(); navigate(linkCobranca(m, m.signed ? 'devolucao' : 'assinatura')); }}><ForumOutlined fontSize="small" /></IconButton>
                 </Tooltip>
@@ -239,6 +240,7 @@ export default function PesquisaMaterial() {
             )}
 
             <MovDetalhesDrawer open={Boolean(detalhe)} mov={detalhe} agora={agora} focoComentario={Boolean(aberto?.comentar)} onClose={() => setAberto(null)}
+                acoes={isCautelaAberta(detalhe) && <BotaoPrazoLongo mov={detalhe} onSalvo={() => carregar(id)} />}
                 podeEditarObs={role === 'admin' || role === 'admingeral'}
                 onObsSalva={(mov, novo) => setMovs((l) => l.map((x) => (x.id === mov.id ? { ...x, observacoes: novo } : x)))}
                 onComentado={(mov, registro) => setMovs((l) => l.map((x) => (x.id === mov.id ? aplicarComentario(x, registro) : x)))} />

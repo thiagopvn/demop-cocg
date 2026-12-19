@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Box, Typography, IconButton, Tooltip, Menu, MenuItem, ListItemIcon, ListItemText, Divider, Button, Snackbar, Alert } from '@mui/material';
 import {
     DrawOutlined, MoreVert, ForumOutlined, VisibilityOutlined, ChatBubbleOutline, WhatsApp, TransferWithinAStation,
-    DeleteForever, FileDownloadOutlined, PictureAsPdfOutlined, GridOnOutlined, Refresh, PersonOutline, Inventory2Outlined,
+    DeleteForever, FileDownloadOutlined, PictureAsPdfOutlined, GridOnOutlined, Refresh, PersonOutline, Inventory2Outlined, EventOutlined,
 } from '@mui/icons-material';
 import { collection, getDocs, orderBy, query, where } from 'firebase/firestore';
 import db from '../../firebase/db';
@@ -14,7 +14,7 @@ import { useDebounce } from '../../hooks/useDebounce';
 import { linkCobranca, linkWhatsApp } from '../../services/cautelaService';
 import { textoCobranca } from '../../services/chatService';
 import {
-    PRAZO_CAUTELA_DIAS, VALIDADE_JUSTIFICATIVA_DIAS, aplicarComentario, comentariosDe, diasDesde, fmtData, fmtHora, paraData, situacaoPrazo,
+    PRAZO_CAUTELA_DIAS, VALIDADE_JUSTIFICATIVA_DIAS, aplicarComentario, comentariosDe, diasDesde, emPrazoLongo, fmtData, fmtHora, paraData, situacaoPrazo,
 } from '../../utils/cautelaPrazo';
 import { mensagensCobranca } from '../../utils/cobrancaWhatsApp';
 import { normalizar } from '../../components/dashboard/painelUtils';
@@ -25,19 +25,20 @@ import ExcluirMovDialog from '../../components/pesquisa/ExcluirMovDialog';
 import { PrazoChip, ComentarioCelula } from '../../components/cautelas/PrazoCautela';
 import TransferTypeDialog from '../../dialogs/TransferTypeDialog';
 import PassarCadastroDialog from '../../dialogs/PassarCadastroDialog';
+import PrazoLongoDialog, { BotaoPrazoLongo } from '../../dialogs/PrazoLongoDialog';
 import { useUsuariosPesquisa } from '../../hooks/useListasPesquisa';
 import { cadastrosApagados, cadastrosSemAcesso } from '../../services/cadastroService';
 import ExportMovimentacoesPdfDialog from '../../dialogs/ExportMovimentacoesPdfDialog';
 
 const ENCERRADAS = ['devolvido', 'transferido', 'devolvidaDeReparo'];
-const DAS_ABERTAS = ['sem_assinatura', 'atrasadas', 'justificadas', 'sem_cadastro'];
+const DAS_ABERTAS = ['sem_assinatura', 'atrasadas', 'justificadas', 'prazo_longo', 'sem_cadastro'];
 const ARQUIVO = {
     abertas: 'cautelas_em_aberto', sem_assinatura: 'cautelas_sem_assinatura', atrasadas: 'cautelas_atrasadas',
-    justificadas: 'cautelas_justificadas', devolvidas: 'cautelas_devolvidas', todas: 'cautelas_todas', sem_cadastro: 'cautelas_sem_cadastro',
+    justificadas: 'cautelas_justificadas', prazo_longo: 'cautelas_prazo_longo', devolvidas: 'cautelas_devolvidas', todas: 'cautelas_todas', sem_cadastro: 'cautelas_sem_cadastro',
 };
 
 const textoBusca = (m) => normalizar([
-    m.material_description, m.user_name, m.user_rg, m.sender_name, m.categoria, m.devolvido_por_nome, m.observacoes,
+    m.material_description, m.user_name, m.user_rg, m.sender_name, m.categoria, m.devolvido_por_nome, m.observacoes, m.prazo_longo?.motivo,
     ...comentariosDe(m).flatMap((c) => [c.texto, c.autor_nome]),
 ].filter(Boolean).join(' '));
 
@@ -45,7 +46,8 @@ const ts = (v) => paraData(v)?.getTime() || 0;
 
 /**
  * Cautelas: uma lista só, com os filtros em uma linha (em aberto, sem assinatura, atrasadas,
- * justificadas, devolvidas, todas). Toda linha mostra o último comentário e deixa comentar.
+ * justificadas, prazo longo, devolvidas, todas). Toda linha mostra o último comentário e deixa comentar.
+ * "Em aberto" é a lista de quem cobra: as de prazo longo ficam no filtro delas, com um aviso ali.
  * Os endereços antigos (?aba=...&f=...) continuam valendo.
  */
 export default function Cautelas() {
@@ -72,6 +74,7 @@ export default function Cautelas() {
     const [excluindo, setExcluindo] = useState(null);
     const [transferindo, setTransferindo] = useState(null);
     const [passando, setPassando] = useState(null); // cautela de cadastro apagado sendo passada para outro
+    const [prazoLongo, setPrazoLongo] = useState(null); // cautela com a janela do prazo longo aberta
     const [aviso, setAviso] = useState(null);
     const { itens: usuarios, loading: carregandoUsuarios } = useUsuariosPesquisa();
     const [apagados, setApagados] = useState(() => new Set()); // ids de militar que não têm mais cadastro
@@ -137,11 +140,12 @@ export default function Cautelas() {
     }, [soAbertas, historico, carregandoHist, carregarHistorico]);
 
     const contagens = useMemo(() => {
-        const c = { abertas: abertas.length, sem_assinatura: 0, atrasadas: 0, justificadas: 0, sem_cadastro: 0 };
+        const c = { abertas: 0, sem_assinatura: 0, atrasadas: 0, justificadas: 0, prazo_longo: 0, sem_cadastro: 0 };
         for (const m of abertas) {
             if (!m.signed) c.sem_assinatura++;
             if (apagados.has(m.user)) c.sem_cadastro++;
             const s = situacaoPrazo(m, agora).codigo;
+            if (s === 'prazo_longo') c.prazo_longo++; else c.abertas++;
             if (s === 'atrasada') c.atrasadas++;
             else if (s === 'justificada') c.justificadas++;
         }
@@ -149,6 +153,17 @@ export default function Cautelas() {
     }, [abertas, agora, apagados]);
 
     const encerradas = useMemo(() => (historico || []).filter((m) => ENCERRADAS.includes(m.status)), [historico]);
+
+    const bateBusca = useMemo(() => {
+        const palavras = normalizar(buscaDeb).split(/\s+/).filter(Boolean);
+        return (m) => { const t = palavras.length ? textoBusca(m) : ''; return palavras.every((p) => t.includes(p)); };
+    }, [buscaDeb]);
+
+    // Quantas de prazo longo ficaram fora de "Em aberto" (das que batem com o que foi digitado)
+    const longasFora = useMemo(
+        () => (visao === 'abertas' ? abertas.filter((m) => emPrazoLongo(m, agora) && bateBusca(m)).length : 0),
+        [visao, abertas, agora, bateBusca],
+    );
 
     const linhas = useMemo(() => {
         let base;
@@ -164,18 +179,15 @@ export default function Cautelas() {
                 if (visao === 'sem_cadastro') return apagados.has(m.user);
                 if (visao === 'atrasadas') return situacaoPrazo(m, agora).codigo === 'atrasada';
                 if (visao === 'justificadas') return situacaoPrazo(m, agora).codigo === 'justificada';
-                return true;
+                return emPrazoLongo(m, agora) === (visao === 'prazo_longo');
             });
         }
-        if (buscaDeb.trim()) {
-            const palavras = normalizar(buscaDeb).split(/\s+/).filter(Boolean);
-            base = base.filter((m) => { const t = textoBusca(m); return palavras.every((p) => t.includes(p)); });
-        }
-        // Quem está na cobrança aparece da mais antiga para a mais nova; o resto, da mais nova para a mais antiga
-        const antigasPrimeiro = visao === 'atrasadas' || visao === 'justificadas';
-        const quando = (m) => ts(visao === 'devolvidas' ? (m.returned_date || m.date) : m.date);
-        return [...base].sort((a, b) => (antigasPrimeiro ? quando(a) - quando(b) : quando(b) - quando(a)));
-    }, [visao, abertas, encerradas, historico, buscaDeb, agora, apagados]);
+        // Quem está na cobrança aparece da mais antiga para a mais nova; prazo longo, da data que chega
+        // primeiro para a última; o resto, da mais nova para a mais antiga
+        const antigasPrimeiro = ['atrasadas', 'justificadas', 'prazo_longo'].includes(visao);
+        const quando = (m) => ts(visao === 'devolvidas' ? (m.returned_date || m.date) : visao === 'prazo_longo' ? m.prazo_longo.ate : m.date);
+        return base.filter(bateBusca).sort((a, b) => (antigasPrimeiro ? quando(a) - quando(b) : quando(b) - quando(a)));
+    }, [visao, abertas, encerradas, historico, bateBusca, agora, apagados]);
 
     const carregando = soAbertas ? carregandoAbertas : (carregandoHist || historico === null || (visao === 'todas' && carregandoAbertas));
     const erro = soAbertas ? Boolean(erroAbertas) : erroHist;
@@ -205,7 +217,7 @@ export default function Cautelas() {
         const subtipo = m.signed ? 'devolucao' : 'assinatura';
         return (
             <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }} onClick={(e) => e.stopPropagation()}>
-                {m.status === 'cautelado' && m.user && !apagados.has(m.user) && (
+                {m.status === 'cautelado' && m.user && !apagados.has(m.user) && !(m.signed && emPrazoLongo(m, agora)) && (
                     <Tooltip title={subtipo === 'assinatura' ? 'Cobrar a assinatura pelo chat' : 'Cobrar a devolução pelo chat'}>
                         <IconButton size="small" onClick={() => navigate(linkCobranca(m, subtipo))} aria-label={subtipo === 'assinatura' ? 'Cobrar a assinatura pelo chat' : 'Cobrar a devolução pelo chat'}>
                             <ForumOutlined fontSize="small" />
@@ -331,13 +343,15 @@ export default function Cautelas() {
     );
 
     const m = menu?.mov;
-    const cobrancaWpp = m && m.status === 'cautelado' ? linkWhatsApp(m.telefone_responsavel, m.signed ? textosWhatsApp?.get(m.user) : textoCobranca(m.user_name, m, 'assinatura')) : null;
+    const menuLonga = Boolean(m) && emPrazoLongo(m, agora); // não se cobra a devolução; a assinatura, sim
+    const cobrancaWpp = m && m.status === 'cautelado' && !(m.signed && menuLonga) ? linkWhatsApp(m.telefone_responsavel, m.signed ? textosWhatsApp?.get(m.user) : textoCobranca(m.user_name, m, 'assinatura')) : null;
 
     const filtros = [
         { valor: 'abertas', label: 'Em aberto', contagem: carregandoAbertas ? undefined : contagens.abertas },
         { valor: 'sem_assinatura', label: 'Sem assinatura', contagem: carregandoAbertas ? undefined : contagens.sem_assinatura, cor: 'error' },
         { valor: 'atrasadas', label: 'Atrasadas', contagem: carregandoAbertas ? undefined : contagens.atrasadas, cor: 'error' },
         { valor: 'justificadas', label: 'Justificadas', contagem: carregandoAbertas ? undefined : contagens.justificadas },
+        { valor: 'prazo_longo', label: 'Prazo longo', contagem: carregandoAbertas ? undefined : contagens.prazo_longo },
         ...(contagens.sem_cadastro > 0 || visao === 'sem_cadastro' ? [{ valor: 'sem_cadastro', label: 'Cadastro apagado', contagem: contagens.sem_cadastro, cor: 'error' }] : []),
         { valor: 'devolvidas', label: 'Devolvidas', contagem: historico ? encerradas.length : undefined },
         { valor: 'todas', label: 'Todas' },
@@ -348,10 +362,13 @@ export default function Cautelas() {
         sem_cadastro: 'O cadastro do militar foi apagado e a cautela ficou sem dono: ninguém consegue assinar nem é cobrado. Em "Mais ações", passe para o cadastro certo ou registre a devolução.',
         atrasadas: `Passaram de ${PRAZO_CAUTELA_DIAS} dias sem justificativa válida. Cobre a devolução ou comente o motivo: o comentário vale como justificativa por ${VALIDADE_JUSTIFICATIVA_DIAS} dias.`,
         justificadas: `Passaram de ${PRAZO_CAUTELA_DIAS} dias, mas têm justificativa recente. Ela vale ${VALIDADE_JUSTIFICATIVA_DIAS} dias; sem novo comentário, a cautela volta para “Atrasadas”.`,
+        prazo_longo: 'Material que fica fora por mais tempo (curso, evento). Ninguém cobra até a data prevista; se não voltar até lá, a cautela entra sozinha em “Atrasadas”.',
     }[visao];
 
     const vazio = erro
         ? { titulo: 'Não foi possível carregar as cautelas', descricao: 'Confira a internet. Se continuar, saia e entre de novo no app.', acao: <Button variant="outlined" onClick={() => (soAbertas ? window.location.reload() : carregarHistorico())} sx={{ textTransform: 'none', fontWeight: 700 }}>Tentar de novo</Button> }
+        : longasFora > 0 // nunca dizer que não existe o que está em prazo longo
+            ? { titulo: `${longasFora} ${longasFora === 1 ? 'cautela' : 'cautelas'} em prazo longo`, descricao: 'Ninguém cobra a devolução até a data prevista.', acao: <Button variant="outlined" onClick={() => mudarVisao('prazo_longo')} sx={{ textTransform: 'none', fontWeight: 700 }}>Ver</Button> }
         : busca.trim()
             ? { titulo: 'Nada bate com esse filtro', descricao: 'Tente outra palavra ou limpe o campo.', acao: <Button onClick={() => setBusca('')} sx={{ textTransform: 'none', fontWeight: 700 }}>Limpar o filtro</Button> }
             : visao === 'atrasadas'
@@ -360,7 +377,9 @@ export default function Cautelas() {
                     ? { titulo: 'Todas as cautelas estão assinadas', descricao: 'Quando uma cautela nova for feita, ela aparece aqui até o militar assinar.' }
                     : visao === 'justificadas'
                         ? { titulo: 'Nenhuma cautela justificada', descricao: 'Aqui ficam as cautelas fora do prazo que têm um comentário recente explicando o motivo.' }
-                        : { titulo: 'Nenhuma cautela aqui', descricao: soAbertas ? 'Não há cautela em aberto no momento.' : 'Ainda não há cautelas nesta lista.' };
+                        : visao === 'prazo_longo'
+                            ? { titulo: 'Nenhuma cautela de prazo longo', descricao: 'Para marcar uma, toque nos três pontinhos da cautela e escolha “Prazo longo”.' }
+                            : { titulo: 'Nenhuma cautela aqui', descricao: soAbertas ? 'Não há cautela em aberto no momento.' : 'Ainda não há cautelas nesta lista.' };
 
     return (
         <Box>
@@ -386,6 +405,15 @@ export default function Cautelas() {
             </Box>
 
             {explicacao && <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5, maxWidth: '75ch' }}>{explicacao}</Typography>}
+            {longasFora > 0 && linhas.length > 0 && (
+                <Typography variant="body2" color="text.secondary" component="div" sx={{ mb: 1 }}>
+                    {longasFora === 1 ? '1 cautela de prazo longo ' : `${longasFora} cautelas de prazo longo `}
+                    {buscaDeb.trim()
+                        ? (longasFora === 1 ? 'também bate com o filtro.' : 'também batem com o filtro.')
+                        : (longasFora === 1 ? 'não está nesta lista.' : 'não estão nesta lista.')}
+                    <Button size="small" onClick={() => mudarVisao('prazo_longo')} sx={{ textTransform: 'none', fontWeight: 700, minWidth: 0, ml: 0.5 }}>Ver</Button>
+                </Typography>
+            )}
 
             <ResultList rows={linhas} columns={colunas} loading={carregando} onRowClick={verDetalhes} mobile={cartaoMobile} vazio={vazio} />
 
@@ -393,13 +421,16 @@ export default function Cautelas() {
             <Menu anchorEl={menu?.anchor} open={Boolean(menu)} onClose={fecharMenu} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
                 <MenuItem onClick={acao(verDetalhes)}><ListItemIcon><VisibilityOutlined fontSize="small" /></ListItemIcon><ListItemText>Ver detalhes</ListItemText></MenuItem>
                 <MenuItem onClick={acao(comentar)}><ListItemIcon><ChatBubbleOutline fontSize="small" /></ListItemIcon><ListItemText>Comentar</ListItemText></MenuItem>
+                {podePassar && m?.status === 'cautelado' && (
+                    <MenuItem onClick={acao(setPrazoLongo)}><ListItemIcon><EventOutlined fontSize="small" /></ListItemIcon><ListItemText>{menuLonga ? 'Mudar o prazo longo' : 'Prazo longo'}</ListItemText></MenuItem>
+                )}
                 {m?.user && <MenuItem onClick={acao((x) => navigate(`/search/militar?id=${x.user}`))}><ListItemIcon><PersonOutline fontSize="small" /></ListItemIcon><ListItemText>Tudo deste militar</ListItemText></MenuItem>}
                 {m?.material && <MenuItem onClick={acao((x) => navigate(`/search/material?id=${x.material}`))}><ListItemIcon><Inventory2Outlined fontSize="small" /></ListItemIcon><ListItemText>Tudo deste material</ListItemText></MenuItem>}
-                {m?.status === 'cautelado' && m.user && <Divider />}
+                {m?.status === 'cautelado' && m.user && (!menuLonga || !m.signed || apagados.has(m.user)) && <Divider />}
                 {m?.status === 'cautelado' && m.user && !apagados.has(m.user) && !m.signed && (
                     <MenuItem onClick={acao((x) => navigate(linkCobranca(x, 'assinatura')))}><ListItemIcon><DrawOutlined fontSize="small" /></ListItemIcon><ListItemText>Cobrar a assinatura (chat)</ListItemText></MenuItem>
                 )}
-                {m?.status === 'cautelado' && m.user && !apagados.has(m.user) && (
+                {m?.status === 'cautelado' && m.user && !apagados.has(m.user) && !menuLonga && (
                     <MenuItem onClick={acao((x) => navigate(linkCobranca(x, 'devolucao')))}><ListItemIcon><ForumOutlined fontSize="small" /></ListItemIcon><ListItemText>Cobrar a devolução (chat)</ListItemText></MenuItem>
                 )}
                 {cobrancaWpp && (
@@ -442,8 +473,9 @@ export default function Cautelas() {
                 onComentado={aposComentar}
                 acoes={detalhe && detalhe.status === 'cautelado' && detalhe.user ? (
                     <>
+                        <BotaoPrazoLongo mov={detalhe} onSalvo={(msg) => { setAviso(msg); setAberto(null); }} />
                         {!detalhe.signed && <Button size="small" startIcon={<DrawOutlined />} onClick={() => navigate(linkCobranca(detalhe, 'assinatura'))} sx={{ textTransform: 'none', fontWeight: 700 }}>Cobrar a assinatura</Button>}
-                        <Button size="small" variant="outlined" startIcon={<ForumOutlined />} onClick={() => navigate(linkCobranca(detalhe, 'devolucao'))} sx={{ textTransform: 'none', fontWeight: 700 }}>Cobrar a devolução</Button>
+                        {!emPrazoLongo(detalhe, agora) && <Button size="small" variant="outlined" startIcon={<ForumOutlined />} onClick={() => navigate(linkCobranca(detalhe, 'devolucao'))} sx={{ textTransform: 'none', fontWeight: 700 }}>Cobrar a devolução</Button>}
                     </>
                 ) : null}
             />
@@ -460,6 +492,8 @@ export default function Cautelas() {
             />
 
             <ExportMovimentacoesPdfDialog open={pdfAberto} onClose={() => setPdfAberto(false)} searchTerm={busca} />
+
+            {prazoLongo && <PrazoLongoDialog mov={prazoLongo} onClose={() => setPrazoLongo(null)} onSalvo={setAviso} />}
 
             <PassarCadastroDialog
                 open={Boolean(passando)}

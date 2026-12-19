@@ -8,6 +8,7 @@ import { useCautelasAbertas, useAgora } from '../../hooks/useCautelasAbertas';
 import { linkCobranca } from '../../services/cautelaService';
 import { PRAZO_CAUTELA_DIAS, VALIDADE_JUSTIFICATIVA_DIAS, diasDesde, situacaoPrazo, textoDias } from '../../utils/cautelaPrazo';
 import MovDetalhesDrawer from '../pesquisa/MovDetalhesDrawer';
+import { BotaoPrazoLongo } from '../../dialogs/PrazoLongoDialog';
 
 const MAX_ITENS = 4;
 
@@ -61,7 +62,8 @@ function Coluna({ titulo, subtitulo, icon, cor, total, children, verTodas }) {
 
 /**
  * Painel da tela inicial dos administradores: cautelas sem assinatura e cautelas
- * com mais de 7 dias sem justificativa válida (cobrança). Some quando não há pendência.
+ * fora do prazo sem justificativa válida (cobrança). As de prazo longo não entram até a data
+ * prevista. Some quando não há pendência.
  */
 export default function CautelasPendentesPanel() {
     const theme = useTheme();
@@ -83,12 +85,13 @@ export default function CautelasPendentesPanel() {
         return { semAssinatura: sem, atrasadas: atr, justificadas: just };
     }, [cautelas, agora]);
 
-    if (loading || (semAssinatura.length === 0 && atrasadas.length === 0)) return null;
+    // Sempre a versão em tempo real: o comentário recém-escrito aparece na hora
+    const movAberta = aberta ? cautelas.find((c) => c.id === aberta.id) || null : null;
+    // Com os detalhes abertos o painel fica: resolver a última pendência não pode fechar a janela no meio
+    if (loading || (!movAberta && semAssinatura.length === 0 && atrasadas.length === 0)) return null;
 
     const corAssin = theme.palette.secondary.main;
     const corAtraso = theme.palette.error.main;
-    // Sempre a versão em tempo real: o comentário recém-escrito aparece na hora
-    const movAberta = aberta ? cautelas.find((c) => c.id === aberta.id) || null : null;
     const abrir = (mov) => setAberta({ id: mov.id, comentar: false });
     const comentar = (mov) => setAberta({ id: mov.id, comentar: true });
 
@@ -136,7 +139,7 @@ export default function CautelasPendentesPanel() {
                                 key={mov.id}
                                 mov={mov}
                                 onAbrir={abrir}
-                                detalhe={`${s.dias} dias${s.justificativaVencida ? ' · justificativa vencida' : ' · sem justificativa'}`}
+                                detalhe={`${s.dias} ${s.dias === 1 ? 'dia' : 'dias'}${s.justificativaVencida ? ' · justificativa vencida' : ' · sem justificativa'}`}
                                 detalheCor={corAtraso}
                                 acoes={(
                                     <>
@@ -154,7 +157,8 @@ export default function CautelasPendentesPanel() {
                 </Grid>
             </Grid>
 
-            <MovDetalhesDrawer open={Boolean(movAberta)} mov={movAberta} agora={agora} focoComentario={Boolean(aberta?.comentar)} onClose={() => setAberta(null)} />
+            <MovDetalhesDrawer open={Boolean(movAberta)} mov={movAberta} agora={agora} focoComentario={Boolean(aberta?.comentar)} onClose={() => setAberta(null)}
+                acoes={movAberta && <BotaoPrazoLongo mov={movAberta} />} />
         </Paper>
     );
 }

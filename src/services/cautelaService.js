@@ -1,7 +1,7 @@
-import { arrayUnion, doc, serverTimestamp, Timestamp, updateDoc } from 'firebase/firestore';
+import { arrayUnion, deleteField, doc, serverTimestamp, Timestamp, updateDoc, writeBatch } from 'firebase/firestore';
 import db from '../firebase/db';
 import { logAudit } from '../firebase/auditLog';
-import { diasDesde, isCautelaAberta, passouDoPrazo } from '../utils/cautelaPrazo';
+import { diasDesde, fmtData, isCautelaAberta, passouDoPrazo } from '../utils/cautelaPrazo';
 
 /**
  * Comenta uma movimentação (qualquer cautela, em qualquer momento). Guarda texto, autor e
@@ -45,6 +45,43 @@ export async function comentarMovimentacao({ mov, texto, autor }) {
     });
 
     return { ...registro, em: new Date() };
+}
+
+/**
+ * Prazo longo (curso, evento, empréstimo de semanas): `prazo` { motivo, ate: 'AAAA-MM-DD' } tira as
+ * cautelas da cobrança até o fim desse dia; `prazo` null devolve as cautelas ao prazo normal.
+ * Não altera estoque, status nem assinatura.
+ */
+export async function salvarPrazoLongo({ movs, prazo, autor }) {
+    const motivo = String(prazo?.motivo || '').trim();
+    const ate = prazo ? new Date(`${prazo.ate}T23:59:59`) : null;
+    if (prazo && (motivo.length < 3 || Number.isNaN(ate.getTime()))) throw new Error('Informe o motivo e a data prevista.');
+
+    const autorNome = autor?.nome || autor?.username || 'Militar';
+    const prazo_longo = prazo
+        ? { motivo, ate: Timestamp.fromDate(ate), autor_id: autor?.userId || null, autor_nome: autorNome, em: serverTimestamp() }
+        : deleteField();
+    const batch = writeBatch(db);
+    movs.forEach((m) => batch.update(doc(db, 'movimentacoes', m.id), { prazo_longo }));
+    await batch.commit();
+
+    movs.forEach((mov) => logAudit({
+        action: 'cautela_prazo_longo',
+        userId: autor?.userId || null,
+        userName: autorNome,
+        targetCollection: 'movimentacoes',
+        targetId: mov.id,
+        targetName: mov.material_description || '',
+        details: {
+            material: mov.material_description || '',
+            materialId: mov.material || undefined,
+            quantidade: mov.quantity,
+            militar: mov.user_name || undefined,
+            militarId: mov.user || undefined,
+            motivo: motivo || undefined,
+            ate: ate ? fmtData(ate) : undefined,
+        },
+    }));
 }
 
 /** Link do chat interno já com o diálogo de cobrança aberto. */

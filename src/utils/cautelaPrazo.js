@@ -4,19 +4,22 @@
  * Comentários: qualquer cautela pode ser comentada, a qualquer momento (texto, autor, data/hora).
  *
  * Prazo (pedido do DEMOP):
- *  - uma cautela em aberto há mais de 7 dias fica ATRASADA e entra na lista de cobrança;
+ *  - uma cautela em aberto há mais de 3 dias fica ATRASADA e entra na lista de cobrança;
  *  - um comentário escrito com a cautela atrasada vale como justificativa e a tira da cobrança;
  *  - a justificativa vale 5 dias: passado esse tempo sem novo comentário, a cautela volta a
- *    ficar atrasada, e assim por diante até a devolução.
+ *    ficar atrasada, e assim por diante até a devolução;
+ *  - PRAZO LONGO (curso, evento, empréstimo de semanas): a cautela já feita é marcada com o motivo
+ *    e a data prevista. Até o fim desse dia ninguém cobra; depois ela fica atrasada sozinha.
  *
  * Campos no documento de `movimentacoes`:
  *  - comentarios            [{ texto, autor_id, autor_nome, em, atraso? }] (todos; `atraso` = escrito fora do prazo)
  *  - ultimo_comentario      { texto, autor_id, autor_nome, em, atraso? }   (o mais recente)
  *  - justificativa_atraso   { texto, autor_id, autor_nome, em }            (último escrito fora do prazo: é o que conta os 5 dias)
  *  - justificativas_atraso  [...]  só em registros antigos, de quando só dava para escrever após os 7 dias
+ *  - prazo_longo            { motivo, ate, autor_id, autor_nome, em }      (só nas de prazo longo; `ate` = fim do dia previsto)
  */
 
-export const PRAZO_CAUTELA_DIAS = 7;
+export const PRAZO_CAUTELA_DIAS = 3;
 export const VALIDADE_JUSTIFICATIVA_DIAS = 5;
 
 const DIA_MS = 86400000;
@@ -68,27 +71,29 @@ export const aplicarComentario = (m, c) => {
 
 /**
  * Situação do prazo de uma cautela.
- * codigo: 'encerrada' | 'no_prazo' | 'atrasada' | 'justificada'
+ * codigo: 'encerrada' | 'no_prazo' | 'prazo_longo' | 'atrasada' | 'justificada'
+ * No prazo longo, a data prevista toma o lugar do prazo normal (`venceEm`).
  */
 export function situacaoPrazo(m, agora = new Date()) {
     if (!isCautelaAberta(m)) return { codigo: 'encerrada', dias: 0 };
     const inicio = paraData(m.date);
-    if (!inicio) return { codigo: 'no_prazo', dias: 0, diasRestantes: PRAZO_CAUTELA_DIAS };
+    const longoAte = paraData(m.prazo_longo?.ate);
+    if (!inicio && !longoAte) return { codigo: 'no_prazo', dias: 0, diasRestantes: PRAZO_CAUTELA_DIAS };
 
-    const decorrido = agora - inicio;
-    const dias = Math.max(0, Math.floor(decorrido / DIA_MS));
-    const venceEm = new Date(inicio.getTime() + PRAZO_CAUTELA_DIAS * DIA_MS);
+    const dias = diasDesde(inicio, agora);
+    const venceEm = longoAte || new Date(inicio.getTime() + PRAZO_CAUTELA_DIAS * DIA_MS);
 
-    if (decorrido <= PRAZO_CAUTELA_DIAS * DIA_MS) {
-        return { codigo: 'no_prazo', dias, venceEm, diasRestantes: Math.max(0, Math.ceil((venceEm - agora) / DIA_MS)) };
+    if (agora <= venceEm) {
+        return { codigo: longoAte ? 'prazo_longo' : 'no_prazo', dias, venceEm, diasRestantes: Math.max(0, Math.ceil((venceEm - agora) / DIA_MS)) };
     }
 
     const diasAtraso = Math.max(1, Math.floor((agora - venceEm) / DIA_MS));
     const just = ultimaJustificativa(m);
-    if (!just) return { codigo: 'atrasada', dias, venceEm, diasAtraso, justificativa: null };
-
     // Gravação recém-feita (serverTimestamp ainda pendente) conta como agora
-    const justificadaEm = paraData(just.em) || agora;
+    const justificadaEm = just && (paraData(just.em) || agora);
+    // Escrita antes de o prazo longo acabar: era de um atraso anterior, não deste
+    if (!just || (longoAte && justificadaEm < venceEm)) return { codigo: 'atrasada', dias, venceEm, diasAtraso, justificativa: null };
+
     const validaAte = new Date(justificadaEm.getTime() + VALIDADE_JUSTIFICATIVA_DIAS * DIA_MS);
     if (agora < validaAte) {
         return {
@@ -104,6 +109,8 @@ export function situacaoPrazo(m, agora = new Date()) {
 
 export const precisaJustificativa = (m, agora) => situacaoPrazo(m, agora).codigo === 'atrasada';
 export const passouDoPrazo = (m, agora) => ['atrasada', 'justificada'].includes(situacaoPrazo(m, agora).codigo);
+/** Em prazo longo e ainda dentro da data prevista: existe, mas não se cobra. */
+export const emPrazoLongo = (m, agora) => situacaoPrazo(m, agora).codigo === 'prazo_longo';
 
 /** Formatação curta usada nas telas. */
 export const fmtData = (v) => { const d = paraData(v); return d ? d.toLocaleDateString('pt-BR') : '—'; };

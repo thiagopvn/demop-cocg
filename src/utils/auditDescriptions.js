@@ -262,6 +262,10 @@ export function descreverLog(log) {
             out.frase = `Comentou a cautela de ${material}${d.militar ? ` (${d.militar})` : ''}${d.justificativa ? `: "${String(d.justificativa).slice(0, 160)}"` : ''}`;
             out.envolvido = d.militar || null;
             break;
+        case 'cautela_prazo_longo':
+            out.frase = `${d.ate ? `Marcou prazo longo até ${d.ate} na` : 'Tirou o prazo longo da'} cautela de ${material}${d.militar ? ` (${d.militar})` : ''}${d.motivo ? `: "${d.motivo}"` : ''}`;
+            out.envolvido = d.militar || null;
+            break;
         case 'movimentacao_cobranca':
             out.frase = `Cobrou ${d.tipo === 'devolucao' ? 'a devolução' : 'a assinatura'} de ${alvo} de ${d.militar || '—'} pelo chat`;
             out.envolvido = d.militar || null;

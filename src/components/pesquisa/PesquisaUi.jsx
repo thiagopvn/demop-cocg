@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { Box, Typography, Chip, IconButton, Tooltip, TextField, InputAdornment, ButtonBase, Skeleton, alpha, useTheme } from '@mui/material';
 import {
     Search, Clear, WhatsApp, AssignmentOutlined, MoveToInboxOutlined, OutboxOutlined, BuildOutlined,
@@ -170,8 +171,16 @@ export function CampoBusca({ value, onChange, placeholder = 'Filtrar...', sx, au
 /* ------------------------------------------------------------------ */
 export function FiltroPilulas({ opcoes, valor, onChange, sx, rotulo = 'Filtro' }) {
     const theme = useTheme();
+    const fila = useRef(null);
+    // No celular a fila rola de lado: a pílula escolhida por um link ou botão não pode ficar escondida
+    useEffect(() => {
+        const ativa = fila.current.querySelector('[aria-pressed="true"]');
+        if (!ativa) return;
+        const [f, a] = [fila.current.getBoundingClientRect(), ativa.getBoundingClientRect()];
+        if (a.left < f.left || a.right > f.right) fila.current.scrollLeft += a.left - f.left - 16;
+    }, [valor]);
     return (
-        <Box role="group" aria-label={rotulo} sx={{ display: 'flex', gap: 0.5, overflowX: 'auto', pb: 0.25, scrollbarWidth: 'thin', ...sx }}>
+        <Box ref={fila} role="group" aria-label={rotulo} sx={{ display: 'flex', gap: 0.5, overflowX: 'auto', pb: 0.25, scrollbarWidth: 'thin', ...sx }}>
             {opcoes.map((o) => {
                 const ativo = o.valor === valor;
                 const alerta = o.cor === 'error' && Number(o.contagem) > 0;

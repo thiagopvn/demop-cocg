@@ -20,7 +20,7 @@ import {
 } from './painelUtils';
 
 const FILTROS_INICIAIS = { periodo: '30', inicio: '', fim: '', tipos: [], categoria: '', militar: '', viatura: '', material: '', obm: '', busca: '', statusMaterial: '', composicao: '', diaSemana: '', hora: '', dataSel: '', etapa: '', faixaDevolucao: '', local: '', tipoLocal: '', mesManutencao: '', tipoManutencao: '', situacao: '', zerado: '', comLocal: '', semLocal: '', situacaoMan: '' };
-const SITUACAO_LABEL = { abertas: 'Cautelas em aberto', semAssinatura: 'Cautelas sem assinatura', emReparo: 'Inoperantes (em reparo)', comViatura: 'Com viatura', atrasadas: 'Cautelas com +30 dias' };
+const SITUACAO_LABEL = { abertas: 'Cautelas em aberto', semAssinatura: 'Cautelas sem assinatura', emReparo: 'Inoperantes (em reparo)', comViatura: 'Com viatura', atrasadas: 'Cautelas com atraso (+30 dias)' };
 const SITUACAO_MAN_LABEL = { abertas: 'Em aberto', atrasadas: 'Atrasadas', proximas: 'Próximos 30 dias', pausadas: 'Pausadas', concluidas: 'Concluídas no período' };
 const ETAPA_LABEL = { assinadas: 'Assinadas', devolvidas: 'Devolvidas' };
 const TIPO_MAN_LABEL = { preventiva: 'Preventiva', corretiva: 'Corretiva', inspecao: 'Inspeção', calibracao: 'Calibração', outro: 'Outro' };
@@ -407,7 +407,7 @@ function AbaCautelas({ painel, filtros, setFiltro, setVarios, alternar, theme, S
                         { chave: 'material', titulo: 'Material', largura: 240 },
                         { chave: 'quantidade', titulo: 'Qtd', alinhar: 'right' },
                         { chave: 'data', titulo: 'Cautelado em', render: (l) => fmtData(l.data) },
-                        { chave: 'dias', titulo: 'Dias', alinhar: 'right', render: (l) => <Selo texto={`${l.dias} d`} cor={l.dias > 30 ? 'error' : l.dias > 15 ? 'warning' : 'success'} /> },
+                        { chave: 'dias', titulo: 'Dias', alinhar: 'right', render: (l) => <Selo texto={`${l.dias} d${l.longo ? ' · prazo longo' : ''}`} cor={l.longo ? 'default' : l.dias > 30 ? 'error' : l.dias > 15 ? 'warning' : 'success'} /> },
                         { chave: 'assinada', titulo: 'Assinatura', render: (l) => <Selo texto={l.assinada ? 'Assinada' : 'Pendente'} cor={l.assinada ? 'success' : 'warning'} /> },
                     ]}
                     linhas={painel.abertasDetalhe}

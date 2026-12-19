@@ -150,6 +150,7 @@ const ACTION_ICONS = {
     movimentacao_cobranca: Timeline,
     cautela_justificativa: StickyNote2,
     cautela_comentario: StickyNote2,
+    cautela_prazo_longo: StickyNote2,
     amizade_solicitada: PersonAdd,
     amizade_aceita: PersonAdd,
     cautela_transferencia_solicitada: SwapHoriz,

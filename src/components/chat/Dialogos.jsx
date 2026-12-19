@@ -5,6 +5,7 @@ import {
 import { Search, Close, PersonAdd, Check, Campaign, Draw, AssignmentReturn, SwapHoriz, HourglassEmpty } from '@mui/icons-material';
 import UserAvatar, { ROLE_LABELS } from '../UserAvatar';
 import { podeIniciarConversa, cautelasPendentesDe, podeTransferirCautela, podeTransferirPara, PASSAGENS_MAX } from '../../services/chatService';
+import { emPrazoLongo } from '../../utils/cautelaPrazo';
 import { nomeComPosto } from '../../hooks/useListasMilitares';
 
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -168,7 +169,7 @@ export function DialogoEscolherCautela({ open, onClose, modo, dono, onEscolher }
         let ativo = true;
         setLista(null); setErro('');
         cautelasPendentesDe(dono.id, { apenasNaoAssinadas: modo === 'assinatura' })
-            .then(r => { if (ativo) setLista(r); })
+            .then(r => { if (ativo) setLista(modo === 'devolucao' ? r.filter(m => !emPrazoLongo(m)) : r); })
             .catch(e => { if (ativo) { setErro(e?.message || 'Erro ao buscar cautelas'); setLista([]); } });
         return () => { ativo = false; };
     }, [open, dono?.id, modo]);
@@ -180,12 +181,12 @@ export function DialogoEscolherCautela({ open, onClose, modo, dono, onEscolher }
             <DialogContent>
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
                     {modo === 'assinatura' && `Cautelas de ${nome} ainda sem assinatura. Escolha uma para enviar a cobrança com o card no chat.`}
-                    {modo === 'devolucao' && `Cautelas de ${nome} em aberto. Escolha uma para cobrar a devolução.`}
+                    {modo === 'devolucao' && `Cautelas de ${nome} em aberto. Escolha uma para cobrar a devolução. As de prazo longo só entram depois da data prevista.`}
                     {modo === 'transferencia' && `Suas cautelas assinadas e em aberto (até ${PASSAGENS_MAX} passagens por cautela; depois disso o material deve voltar ao DEMOP). Você confirma com a sua senha e quem recebe assina com a dele.`}
                 </Typography>
                 {lista === null && <Box sx={{ display: 'flex', justifyContent: 'center', py: 3 }}><CircularProgress size={28} /></Box>}
                 {erro && <Alert severity="error">{erro}</Alert>}
-                {lista && lista.length === 0 && !erro && <Alert severity="success" sx={{ borderRadius: 2 }}>{modo === 'assinatura' ? 'Nenhuma cautela pendente de assinatura.' : 'Nenhuma cautela em aberto.'}</Alert>}
+                {lista && lista.length === 0 && !erro && <Alert severity="success" sx={{ borderRadius: 2 }}>{modo === 'assinatura' ? 'Nenhuma cautela pendente de assinatura.' : modo === 'devolucao' ? 'Nenhuma cautela para cobrar agora.' : 'Nenhuma cautela em aberto.'}</Alert>}
                 {modo === 'transferencia' && lista && lista.length > 0 && !lista.some(podeTransferirCautela) && <Alert severity="warning" sx={{ borderRadius: 2, mb: 1 }}>Nenhuma das suas cautelas pode ser transferida agora: é preciso que ela esteja assinada e com menos de {PASSAGENS_MAX} passagens.</Alert>}
                 <List dense disablePadding>
                     {(lista || []).map(m => {

@@ -1,4 +1,4 @@
-import { fmtData, paraData } from './cautelaPrazo.js';
+import { emPrazoLongo, fmtData, paraData } from './cautelaPrazo.js';
 
 const saudacao = (agora) => {
     const h = agora.getHours();
@@ -25,12 +25,14 @@ const mensagem = (cautelas, agora) => {
 
 /**
  * Cobrança pelo WhatsApp: Map (id do militar → mensagem). Cada mensagem traz TODAS as cautelas
- * em aberto do militar, da mais antiga para a mais nova. Recebe só cautelas em aberto.
+ * em aberto do militar, da mais antiga para a mais nova, menos as de prazo longo (ainda não é
+ * hora de devolver). Recebe só cautelas em aberto.
  */
 export function mensagensCobranca(cautelasAbertas, agora = new Date()) {
     const porMilitar = new Map();
     for (const m of cautelasAbertas) {
         if (!m.user) continue; // sem dono: juntaria materiais de pessoas diferentes
+        if (emPrazoLongo(m, agora)) continue;
         if (porMilitar.has(m.user)) porMilitar.get(m.user).push(m);
         else porMilitar.set(m.user, [m]);
     }

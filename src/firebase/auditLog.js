@@ -124,6 +124,7 @@ export const ACTION_LABELS = {
     material_carga: 'Registrou cheios/vazios (carga)',
     cautela_justificativa: 'Justificou atraso de cautela',
     cautela_comentario: 'Comentou uma cautela',
+    cautela_prazo_longo: 'Mudou o prazo longo de uma cautela',
 };
 
 // Cores para cada tipo de ação
@@ -191,4 +192,5 @@ export const ACTION_COLORS = {
     material_carga: '#d97706',
     cautela_justificativa: '#b45309',
     cautela_comentario: '#1e3a5f',
+    cautela_prazo_longo: '#1e3a5f',
 };

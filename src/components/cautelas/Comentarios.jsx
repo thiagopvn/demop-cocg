@@ -9,8 +9,11 @@ import {
 const VISIVEIS = 3;
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
-/** Frase sobre o prazo, quando a cautela já passou dos 7 dias. */
-function avisoPrazo(s) {
+/** Frase sobre o prazo, quando a cautela é de prazo longo ou já passou do prazo. */
+function avisoPrazo(s, longo) {
+    if (s.codigo === 'prazo_longo') {
+        return { cor: 'text.primary', texto: `Prazo longo até ${fmtData(s.venceEm)}: ${longo.motivo}. Até lá ninguém cobra a devolução. Marcado por ${longo.autor_nome} em ${fmtData(longo.em)}.` };
+    }
     if (s.codigo === 'justificada') {
         return { cor: 'warning.dark', texto: `Fora do prazo, com justificativa válida até ${fmtData(s.validaAte)}. Depois disso volta para a cobrança, a não ser que alguém comente de novo.` };
     }
@@ -18,7 +21,7 @@ function avisoPrazo(s) {
     if (s.justificativaVencida) {
         return { cor: 'error.main', texto: `A última justificativa venceu ${s.vencidaHa === 0 ? 'hoje' : `há ${plural(s.vencidaHa, 'dia', 'dias')}`}. Um novo comentário vale como justificativa por ${VALIDADE_JUSTIFICATIVA_DIAS} dias.` };
     }
-    return { cor: 'error.main', texto: `Passou do prazo de ${PRAZO_CAUTELA_DIAS} dias há ${plural(s.diasAtraso, 'dia', 'dias')} e ninguém justificou. O comentário vale como justificativa por ${VALIDADE_JUSTIFICATIVA_DIAS} dias.` };
+    return { cor: 'error.main', texto: `${longo ? `O prazo longo (${longo.motivo}) terminou em ${fmtData(s.venceEm)}` : `Passou do prazo de ${PRAZO_CAUTELA_DIAS} dias há ${plural(s.diasAtraso, 'dia', 'dias')}`} e ninguém justificou. O comentário vale como justificativa por ${VALIDADE_JUSTIFICATIVA_DIAS} dias.` };
 }
 
 /**
@@ -44,7 +47,7 @@ export default function Comentarios({ mov, agora, foco = false, onComentado }) {
 
     const atual = useMemo(() => enviados.reduce(aplicarComentario, mov), [mov, enviados]);
     const lista = useMemo(() => comentariosDe(atual), [atual]);
-    const aviso = avisoPrazo(situacaoPrazo(atual, agora));
+    const aviso = avisoPrazo(situacaoPrazo(atual, agora), atual.prazo_longo);
     const valido = texto.trim().length >= 3;
 
     const enviar = async () => {

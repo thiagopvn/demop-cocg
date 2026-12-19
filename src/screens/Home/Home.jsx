@@ -1832,7 +1832,7 @@ export default function Home() {
                 </Box>
               )}
 
-              {/* ====== CAUTELAS SEM ASSINATURA / ATRASADAS (+7 dias) ====== */}
+              {/* ====== CAUTELAS SEM ASSINATURA / ATRASADAS ====== */}
               <CautelasPendentesPanel />
 
               {/* ====== COMPRESSOR FIXO + MATERIAIS DAS OPERAÇÕES DO CBMERJ (admins) ====== */}
